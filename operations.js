@@ -346,7 +346,13 @@ async function orders(ctx,host,u) {
     const plus=el('button',{type:'button',class:'step-btn','aria-label':t('Más','More')},'+');
     minus.addEventListener('click',()=>step(-1));plus.addEventListener('click',()=>step(1));
     const remove=el('button',{type:'button',class:'line-remove','aria-label':t('Quitar','Remove')},'✕');
-    const weight=makeWeightEditor(ctx,u,id=>products.find(p=>idEq(p.id,id))?.name,id=>saved&&String(saved.product_id)===id?saved.measured_weights:null,updateWeight);
+    let weight=null;
+    // When weights are entered (typed or dictated), the quantity becomes their total in pounds.
+    const onWeights=()=>{
+      try{const v=weight?.read();if(v&&v.milli.length){quantity.value=String(Math.round(v.milli.reduce((a,b)=>a+b,0))/1000);quantity.readOnly=true;quantity.title=t('Suma de los pesos','Sum of the weights');}else{quantity.readOnly=false;quantity.title='';}}catch{}
+      estimate();updateWeight();
+    };
+    weight=makeWeightEditor(ctx,u,id=>products.find(p=>idEq(p.id,id))?.name,id=>saved&&String(saved.product_id)===id?saved.measured_weights:null,onWeights);
     weight.setProduct(product.value);
     const row=el('div',{class:'line-row'},
       el('div',{class:'line-info'},name,priceLabel),
@@ -382,11 +388,17 @@ async function orders(ctx,host,u) {
   const voice=voiceButton(ctx,(text,live)=>{
     const r=parseVoice(text,voiceCustomers,activeProducts);
     if(r.customer)customerPicker.set(r.customer.id);
-    for(const it of r.items)addProduct(it.product,it.quantity);
+    for(const it of r.items){
+      if(it.weights?.length){
+        const existing=lines.find(l=>idEq(l.product.value,it.product.id));
+        if(existing){if(!existing.weight.addWeights(it.weights))addProduct(it.product,it.quantity);else existing.row.classList.add('flash');}
+        else{const line=addLine({product_id:it.product.id,quantity:it.quantity});line.weight.addWeights(it.weights);line.row.classList.add('flash');}
+      }else addProduct(it.product,it.quantity);
+    }
     if(r.mode){mode.value=r.mode;paintMode();}
     const parts=[];
     if(r.customer)parts.push('👤 '+r.customer.name);
-    if(r.items.length)parts.push('🧾 '+r.items.map(i=>i.quantity+' '+i.product.name).join(', '));
+    if(r.items.length)parts.push('🧾 '+r.items.map(i=>i.quantity+(i.weights?.length?' lb':'')+' '+i.product.name+(i.weights?.length?' ('+i.weights.join(' + ')+')':'')).join(', '));
     if(r.mode)parts.push(r.mode==='same_day'?'🚚 '+t('Entrega hoy','Deliver today'):'🏬 '+t('Bodega','Warehouse'));
     live.textContent=(parts.length?t('Entendí: ','Got it: ')+parts.join(' · '):t('No entendí el pedido. Intenta otra vez, despacio.','I did not understand. Try again, slowly.'))
       +(r.unknown.length?' — '+t('No encontré: ','Not found: ')+r.unknown.join(', '):'');

@@ -59,7 +59,7 @@ export function weightInvoiceDetails(value,lang){
  if(value==null)return [];
  if(!validMeasuredWeights(value))throw new Error('invalid measured weights');
  const sum=value.milli.reduce((a,b)=>a+b,0);
- const totals=(lang==='en'?'Recorded weight (not billed): ':'Peso registrado (no facturado): ')+pounds(sum,lang)+' lb';
+ const totals=(lang==='en'?'Recorded weight: ':'Peso registrado: ')+pounds(sum,lang)+' lb · '+value.milli.length+(lang==='en'?(value.kind==='box'?' boxes':' pieces'):(value.kind==='box'?' cajas':' piezas'));
  return [totals,...value.milli.map((n,i)=>kindLabel(value.kind,lang)+' '+(i+1)+': '+pounds(n,lang)+' lb')];
 }
 
@@ -74,7 +74,7 @@ export function makeWeightEditor(ctx,u,productName,initialFor=()=>null,onInput=(
  const holder=el('div',{class:'ops-measured-slot'});
  const region=el('div',{class:'ops-measured-weight'},field(t('Registrar peso por','Record weight per'),kind),
    field(t('Pesos en libras (opcional)','Weights in pounds (optional)'),input),
-   el('p',{class:'muted'},t('Un peso por línea. Puedes usar el micrófono del teclado y revisar el número. El peso no cambia el cobro ni el inventario.','One weight per line. You can use your keyboard microphone and review the number. This does not change billing or inventory.')),feedback);
+   el('p',{class:'muted'},t('Un peso por línea (o díctalos con 🎤). La cantidad del pedido se calcula sola sumando los pesos.','One weight per line (or dictate them with 🎤). The order quantity is calculated by adding up the weights.')),feedback);
  function read(){
    if(!allowed)return null;
    try{return parseMeasuredWeights(input.value,kind.value);}
@@ -98,5 +98,12 @@ export function makeWeightEditor(ctx,u,productName,initialFor=()=>null,onInput=(
  }
  const update=()=>{preview();onInput();};
  input.addEventListener('input',update);kind.addEventListener('change',update);
- return {region:holder,read,setProduct,controls:[input,kind]};
+ // Add weights (in pounds) from voice dictation, one per line.
+ function addWeights(list){
+   if(!allowed||!list?.length)return false;
+   const lines=list.map(n=>pounds(Math.round(n*1000),lang));
+   input.value=(input.value.trim()?input.value.trim()+'\n':'')+lines.join('\n');
+   update();return true;
+ }
+ return {region:holder,read,setProduct,addWeights,controls:[input,kind]};
 }

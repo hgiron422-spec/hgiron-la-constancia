@@ -9,8 +9,8 @@ const NUMBER_WORDS = {
   one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, twelve:12, fifteen:15, twenty:20, thirty:30, fifty:50, hundred:100,
   media:0.5, medio:0.5, half:0.5, docena:12, dozen:12,
 };
-const STOP = new Set(['de','del','la','el','los','las','y','con','para','por','a','al','en','un','una','unos','unas','libras','libra','lb','lbs','cajas','caja','piezas','pieza','unidades','unidad','of','and','the','pounds','boxes','pieces','units','cliente','customer','pedido','order']);
-const words = s => customerSearchText(s).replace(/[^a-z0-9ñ.,\s]/g, ' ').split(/\s+/).filter(Boolean);
+const STOP = new Set(['de','del','la','el','los','las','y','con','para','por','a','al','en','un','una','unos','unas','libras','libra','lb','lbs','cajas','caja','piezas','pieza','unidades','unidad','of','and','the','pounds','boxes','pieces','units','cliente','customer','pedido','order','entrega','hoy','bodega','almacen','warehouse','today','ahorita','enviar','send']);
+const words = s => customerSearchText(s).replace(/(\d)[.,](\d)/g, '$1\u0001$2').replace(/[^a-z0-9ñ\u0001\s]/g, ' ').replace(/\u0001/g, '.').split(/\s+/).filter(Boolean);
 const keyWords = s => words(s).filter(w => w.length > 1 && !STOP.has(w) && !(w in NUMBER_WORDS));
 
 // How well a name matches a list of spoken words (0..1).
@@ -18,7 +18,7 @@ function score(name, spoken) {
   const kw = keyWords(name);
   if (!kw.length) return 0;
   let hit = 0;
-  for (const w of kw) if (spoken.some(s => s === w || (w.length > 3 && (s.startsWith(w.slice(0, 4)) || w.startsWith(s.slice(0, 4)))))) hit++;
+  for (const w of kw) if (spoken.some(s => s === w || (w.length > 3 && s.length >= 3 && (s.startsWith(w.slice(0, 4)) || w.startsWith(s.slice(0, 4)))))) hit++;
   return hit / kw.length;
 }
 
@@ -31,40 +31,115 @@ function best(rows, nameOf, spoken, min = 0.5) {
   return topScore >= min ? top : null;
 }
 
+const WEIGHT_WORDS = new Set(['peso','pesos','pesa','pesan','pesando','pesó','weight','weights','weighs']);
+const LB_WORDS = new Set(['libras','libra','lb','lbs','pounds','pound']);
+const DEC_WORDS = new Set(['punto','coma','point']);
+const isNumTok = w => /^\d+(\.\d+)?$/.test(w) || (w in NUMBER_WORDS);
+const numOf = w => /^\d/.test(w) ? Number(w) : NUMBER_WORDS[w];
+
+// Reads one number starting at i. Returns {value, next}. "dos punto tres siete" -> 2.37, "dos y medio" -> 2.5 (only when allowHalf).
+function readNumber(tokens, i, {single = false} = {}) {
+  let value = 0, j = i, used = false;
+  if (/^\d/.test(tokens[j])) { value = Number(tokens[j]); j++; used = true; }
+  else {
+    while (j < tokens.length && (tokens[j] in NUMBER_WORDS) && !['media','medio','half','docena','dozen'].includes(tokens[j])) {
+      const v = NUMBER_WORDS[tokens[j]];
+      if (v >= 100 && value > 0 && value < 100) value *= v; else value += v;
+      j++; used = true;
+      if (single) break;
+      if (tokens[j] === 'y' && (tokens[j + 1] in NUMBER_WORDS) && NUMBER_WORDS[tokens[j + 1]] < 10 && value % 10 === 0 && value >= 20) j++;
+      else break;
+    }
+  }
+  if (!used) return {value: null, next: i};
+  // Decimal part: "punto 3 7 5" / "punto tres siete cinco" / "punto 375"
+  if (DEC_WORDS.has(tokens[j]) && j + 1 < tokens.length && isNumTok(tokens[j + 1])) {
+    j++; let digits = '';
+    while (j < tokens.length && isNumTok(tokens[j]) && digits.length < 3) {
+      if (digits && DEC_WORDS.has(tokens[j + 1])) break; // "…punto cinco, tres punto uno": "tres" starts a new number
+      if (digits && /^\d/.test(tokens[j]) !== /^\d/.test(tokens[j - 1])) break; // don't mix spoken digits with written numbers
+      if (digits && /^\d/.test(tokens[j])) break; // a written decimal comes as one token ("2.375")
+      const v = numOf(tokens[j]); if (!Number.isInteger(v)) break;
+      digits += String(v); j++;
+      if (/^\d{2,}$/.test(tokens[j - 1])) break;
+    }
+    if (digits) value = Number(String(Math.trunc(value)) + '.' + digits.slice(0, 3));
+  }
+  // "dos y medio" / "2 y media"
+  if (!single && tokens[j] === 'y' && ['medio','media','half'].includes(tokens[j + 1])) { value += 0.5; j += 2; }
+  else if (['medio','media','half'].includes(tokens[j]) && tokens[j - 1] !== 'y') { /* "media" alone handled elsewhere */ }
+  return {value, next: j};
+}
+
 // "Maya's latin store, 10 queso duro y 5 cremas, entrega hoy"
+// "La Ceiba, queso duro pesos 2.5, 3.1 y 2.8, quesillo 4 libras, 3 libras"
 export function parseVoice(text, customers, products) {
   const tokens = words(String(text).replace(/(\d),(\d)/g, '$1.$2'));
-  const isNum = w => /^\d+(\.\d+)?$/.test(w) || w in NUMBER_WORDS;
-  const numVal = w => /^\d/.test(w) ? Number(w) : NUMBER_WORDS[w];
   const result = {customer: null, items: [], mode: null, unknown: []};
   const all = tokens.join(' ');
   if (/\b(bodega|almacen|warehouse)\b/.test(all)) result.mode = 'warehouse';
   else if (/\b(entrega hoy|hoy|today|ahorita)\b/.test(all)) result.mode = 'same_day';
-  // Split into quantity groups: number(s) followed by words until the next number.
-  const groups = []; let i = 0; const lead = [];
-  while (i < tokens.length && !isNum(tokens[i])) lead.push(tokens[i++]);
+  let i = 0; const lead = [];
+  while (i < tokens.length && !isNumTok(tokens[i]) && !WEIGHT_WORDS.has(tokens[i])) lead.push(tokens[i++]);
+  let name = [], pendingQty = null, current = null, weightMode = false;
+  const flush = () => {
+    if (!name.length) { if (pendingQty != null && current && !weightMode) { /* trailing number with no name */ } return; }
+    const p = best(products, x => x.name, name, 0.5);
+    if (p) {
+      let item = result.items.find(x => x.product.id === p.id);
+      if (!item) { item = {product: p, quantity: null, weights: []}; result.items.push(item); }
+      if (pendingQty != null) item.quantity = (item.quantity ?? 0) + pendingQty;
+      current = item;
+    } else result.unknown.push(name.join(' '));
+    name = []; pendingQty = null;
+  };
+  // Lead words may already contain a product ("queso duro pesos 2.5" with no customer): keep them for the customer match
+  // unless the customer match fails and a product matches.
+  // The customer is the shortest prefix of the lead that matches best; the rest are product words.
+  let leadCustomer = null, cut = 0, topScore = 0;
+  for (let k = 1; k <= lead.length; k++) {
+    const c = best(customers, x => x.name, lead.slice(0, k), 0.5);
+    if (c) { const sc = score(c.name, lead.slice(0, k)); if (sc > topScore + 1e-9) { topScore = sc; leadCustomer = c; cut = k; } }
+  }
+  if (!lead.length) leadCustomer = best(customers, c => c.name, tokens, 0.5);
+  result.customer = leadCustomer;
+  name = lead.slice(leadCustomer ? cut : 0).filter((w, idx, arr) => !(STOP.has(w) && idx === 0));
   while (i < tokens.length) {
-    let q = 0, any = false;
-    while (i < tokens.length && isNum(tokens[i])) {
-      const v = numVal(tokens[i]);
-      if (tokens[i] === 'media' || tokens[i] === 'medio' || tokens[i] === 'half') q += 0.5; else if (v >= 100 && q > 0 && q < 100) q *= v; else q += v;
-      any = true; i++;
-      if (tokens[i] === 'y' && isNum(tokens[i + 1] ?? '')) i++;
+    const w = tokens[i];
+    if (WEIGHT_WORDS.has(w)) { flush(); weightMode = true; i++; continue; }
+    if (isNumTok(w) && !(['media','medio','half'].includes(w) && !weightMode)) {
+      const {value, next} = readNumber(tokens, i);
+      if (value == null || next === i) { i++; continue; }
+      let j = next;
+      const lb = LB_WORDS.has(tokens[j]);
+      let k = j; while (tokens[k] === 'y' || tokens[k] === 'and') k++;
+      const followedByName = k < tokens.length && !isNumTok(tokens[k]) && !LB_WORDS.has(tokens[k]) && !WEIGHT_WORDS.has(tokens[k]) && !STOP.has(tokens[k]);
+      const inWeights = weightMode && !name.length && current && !followedByName;
+      if (lb || inWeights) {
+        if (name.length) flush();
+        if (current && value > 0) current.weights.push(Math.round(value * 1000) / 1000);
+        if (lb) j++;
+        weightMode = true;
+        while (tokens[j] === 'y' || tokens[j] === 'and') { if (isNumTok(tokens[j + 1] ?? '')) j++; else break; }
+        i = j; continue;
+      }
+      flush(); weightMode = false;
+      pendingQty = (pendingQty ?? 0) + value;
+      i = j;
+      if (tokens[i] === 'y' && isNumTok(tokens[i + 1] ?? '')) i++;
+      continue;
     }
-    const name = [];
-    while (i < tokens.length && !isNum(tokens[i])) name.push(tokens[i++]);
-    if (any) groups.push({q, name});
+    if (['media','medio','half'].includes(w) && !weightMode) { flush(); pendingQty = 0.5; i++; continue; }
+    if (weightMode && !STOP.has(w)) { weightMode = false; }
+    if (!STOP.has(w) || name.length) name.push(w);
+    i++;
   }
-  // Customer: from the words before the first quantity (or the whole phrase).
-  result.customer = best(customers, c => c.name, lead.length ? lead : tokens, 0.5);
-  for (const g of groups) {
-    const p = best(products, p => p.name, g.name, 0.5);
-    const q = Math.round(g.q * 1000) / 1000;
-    if (p && q > 0) {
-      const prev = result.items.find(x => x.product.id === p.id);
-      if (prev) prev.quantity += q; else result.items.push({product: p, quantity: q});
-    } else if (g.name.length) result.unknown.push(g.name.join(' '));
-  }
+  if (!name.length && pendingQty != null && current) { current.quantity = pendingQty; pendingQty = null; }
+  flush();
+  result.items = result.items.filter(it => it.quantity != null || it.weights.length || true).map(it => {
+    const sum = it.weights.reduce((a, b) => a + b, 0);
+    return {...it, quantity: Math.round((it.weights.length ? sum : (it.quantity ?? 1)) * 1000) / 1000};
+  });
   return result;
 }
 
@@ -78,7 +153,8 @@ export function voiceButton(ctx, onText) {
   const Rec = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
   const btn = el('button', {type:'button', class:'voice-btn'}, el('span', {class:'mic', 'aria-hidden':'true'}, '🎤'), el('span', {}, t('Dictar pedido','Dictate order')));
   const live = el('p', {class:'voice-live', role:'status', 'aria-live':'polite', hidden:true});
-  const help = el('p', {class:'muted voice-help'}, t('Ejemplo: "Maya\'s latin store, 10 queso duro, 5 crema, entrega hoy".','Example: "Maya\'s latin store, 10 queso duro, 5 crema, deliver today".'));
+  const help = el('p', {class:'muted voice-help'}, t('Ejemplos: "Maya\'s latin store, 10 queso duro, 5 crema, entrega hoy" · Quesos con peso: "queso duro pesos 2.5, 3.1 y 2.8" o "queso blando 2.375 libras, 3.125 libras".',
+    'Examples: "Maya\'s latin store, 10 queso duro, 5 crema, deliver today" · Cheese by weight: "queso duro weights 2.5, 3.1 and 2.8" or "queso blando 2.375 pounds".'));
   if (!Rec) { btn.disabled = true; help.textContent = t('Tu navegador no permite dictado. Usa Chrome en Android o Safari en iPhone.','Your browser does not support dictation. Use Chrome on Android or Safari on iPhone.'); }
   let rec = null;
   btn.addEventListener('click', () => {
