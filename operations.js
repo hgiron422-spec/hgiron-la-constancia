@@ -384,6 +384,20 @@ async function orders(ctx,host,u) {
   mode.hidden=true;mode.addEventListener('change',paintMode);
   if(role==='vendedor'&&!mode.value){mode.value='same_day';}
   paintMode();
+  // Lines coming from the Catalog.
+  if(selling){
+    const catalog=await import('./catalog.js');
+    const cart=catalog.readCart(ctx);
+    if(cart.items?.length){
+      setTimeout(()=>{
+        for(const it of cart.items){const p=activeProducts.find(x=>idEq(x.id,it.product_id));if(p)addProduct(p,Number(it.quantity)||1);}
+        catalog.clearCart(ctx);
+        const f=itemArea.closest('details');if(f)f.open=true;
+        ctx.notify(t('Productos del catálogo listos. Elige el cliente y guarda la factura.','Catalog products are ready. Choose the customer and save the invoice.'));
+        customerPicker.node.scrollIntoView({behavior:'smooth',block:'center'});
+      },300);
+    }
+  }
   const voiceCustomers=customers.map(c=>({id:customerNumber(c),name:c.Nombre_cliente??''})).filter(c=>c.id);
   const voice=voiceButton(ctx,(text,live)=>{
     const r=parseVoice(text,voiceCustomers,activeProducts);

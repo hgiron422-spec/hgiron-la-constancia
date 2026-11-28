@@ -1,0 +1,151 @@
+// Catálogo: el vendedor toca un producto, pone la cantidad y se va armando la factura.
+// Al terminar, "Hacer factura" abre Pedidos con las líneas (y el cliente, si se eligió) ya puestas.
+import {customerSearchText} from './customer-number.js';
+
+const cartKey = ctx => 'lc.cart.' + (ctx.user?.id ?? 'x');
+export function readCart(ctx) {
+  try { const c = JSON.parse(localStorage.getItem(cartKey(ctx)) || 'null'); return c && Array.isArray(c.items) ? c : {items: [], customerId: null}; }
+  catch { return {items: [], customerId: null}; }
+}
+export function writeCart(ctx, cart) { try { localStorage.setItem(cartKey(ctx), JSON.stringify(cart)); } catch {} }
+export function clearCart(ctx) { try { localStorage.removeItem(cartKey(ctx)); } catch {} }
+
+const PALETTE = ['#9b1c35', '#b08d3e', '#6e1226', '#8a6d2f', '#a8384f', '#5e4a1f'];
+const emojiFor = name => {
+  const n = customerSearchText(name);
+  if (/queso|quesillo|cuajada|requeson/.test(n)) return '🧀';
+  if (/crema|leche|yogur/.test(n)) return '🥛';
+  if (/jugo|bebida|soda/.test(n)) return '🧃';
+  if (/pan|semita|quesadilla|galleta|pastel|cake|dona|concha|cuerno/.test(n)) return '🥖';
+  if (/frijol|arroz|maiz/.test(n)) return '🫘';
+  return '📦';
+};
+
+export async function mountCatalog(ctx, host) {
+  const {el, t2:t, db, lang} = ctx;
+  const usd = new Intl.NumberFormat(lang === 'en' ? 'en-US' : 'es-US', {style:'currency', currency:'USD'});
+  const qtyFmt = new Intl.NumberFormat(lang === 'en' ? 'en-US' : 'es-US', {maximumFractionDigits:3});
+  const [products, items, day] = await Promise.all([
+    db.list('lc_products', {select:'id,name,price,active', order:'name.asc', limit:'1000'}),
+    db.list('lc_order_items', {select:'product_id', limit:'2000'}).catch(() => []),
+    ctx.role === 'vendedor' ? db.rpc('lc_my_day', {}).catch(() => null) : Promise.resolve(null),
+  ]);
+  const active = (products ?? []).filter(p => p.active !== false);
+  const sold = new Map(); for (const it of items ?? []) sold.set(String(it.product_id), (sold.get(String(it.product_id)) ?? 0) + 1);
+  const truck = new Map((day?.truck ?? []).map(l => [String(l.product_id), Number(l.loaded) - Number(l.sold)]));
+  const priceOf = p => Number(p.price ?? 0);
+  let cart = readCart(ctx);
+  cart.items = cart.items.filter(i => active.some(p => String(p.id) === String(i.product_id)));
+  const save = () => { writeCart(ctx, cart); drawCart(); drawGrid(); };
+
+  // ----- buscador y orden -----
+  const search = el('input', {type:'search', autocomplete:'off', placeholder:t('Buscar en el catálogo…','Search the catalog…'), 'aria-label':t('Buscar producto','Search product')});
+  const sortSel = el('select', {'aria-label':t('Ordenar','Sort')},
+    el('option', {value:'top'}, t('Más vendidos primero','Best sellers first')),
+    el('option', {value:'name'}, t('Nombre A–Z','Name A–Z')),
+    el('option', {value:'price'}, t('Precio menor a mayor','Price low to high')));
+  const grid = el('div', {class:'cat-grid'});
+
+  // ----- hoja para la cantidad (teclado) -----
+  const sheet = el('dialog', {class:'qty-sheet'});
+  let current = null, entry = '';
+  const shName = el('h3', {}), shPrice = el('p', {class:'muted'}), shQty = el('div', {class:'qty-display'}, '0'), shLine = el('p', {class:'qty-line'});
+  const shStock = el('p', {class:'muted qty-stock'});
+  const paint = () => {
+    shQty.textContent = entry || '0';
+    const q = Number(entry || 0);
+    shLine.textContent = q > 0 ? t('Total de la línea: ','Line total: ') + usd.format(Math.round(q * priceOf(current) * 100) / 100) : t('Escribe la cantidad que quiere el cliente','Enter the quantity the customer wants');
+    addBtn.disabled = !(q > 0);
+  };
+  const press = k => {
+    if (k === '⌫') entry = entry.slice(0, -1);
+    else if (k === '.') { if (!entry.includes('.')) entry = (entry || '0') + '.'; }
+    else if (/^\+\d+$/.test(k)) entry = String(Math.round((Number(entry || 0) + Number(k.slice(1))) * 1000) / 1000);
+    else { if (entry === '0') entry = ''; const next = entry + k; if (/^\d{0,6}(\.\d{0,3})?$/.test(next)) entry = next; }
+    paint();
+  };
+  const keys = el('div', {class:'keypad'}, ...['1','2','3','4','5','6','7','8','9','.','0','⌫'].map(k => {
+    const b = el('button', {type:'button', class:'key' + (k === '⌫' ? ' key-back' : '')}, k); b.addEventListener('click', () => press(k)); return b; }));
+  const quick = el('div', {class:'quick-add'}, ...['+1','+5','+10','+12'].map(k => { const b = el('button', {type:'button'}, k); b.addEventListener('click', () => press(k)); return b; }));
+  const addBtn = el('button', {type:'button', class:'primary sheet-add'}, t('Agregar a la factura','Add to invoice'));
+  const removeBtn = el('button', {type:'button', class:'sheet-remove'}, t('Quitar de la factura','Remove from invoice'));
+  const closeBtn = el('button', {type:'button', class:'sheet-close', 'aria-label':t('Cerrar','Close')}, '✕');
+  addBtn.addEventListener('click', () => {
+    const q = Math.round(Number(entry || 0) * 1000) / 1000; if (!(q > 0)) return;
+    const found = cart.items.find(i => String(i.product_id) === String(current.id));
+    if (found) found.quantity = q; else cart.items.push({product_id: String(current.id), quantity: q});
+    sheet.close(); save(); ctx.notify(current.name + ' · ' + qtyFmt.format(q) + ' ' + t('agregado','added'));
+  });
+  removeBtn.addEventListener('click', () => { cart.items = cart.items.filter(i => String(i.product_id) !== String(current.id)); sheet.close(); save(); });
+  closeBtn.addEventListener('click', () => sheet.close());
+  sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
+  document.addEventListener('keydown', e => { if (!sheet.open) return; if (/^[0-9.]$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('⌫'); else if (e.key === 'Enter') addBtn.click(); });
+  sheet.append(el('div', {class:'sheet-head'}, el('div', {}, shName, shPrice), closeBtn), shStock, shQty, shLine, quick, keys, addBtn, removeBtn);
+  const open = p => {
+    current = p;
+    const inCart = cart.items.find(i => String(i.product_id) === String(p.id));
+    entry = inCart ? String(inCart.quantity) : '';
+    shName.textContent = emojiFor(p.name) + ' ' + p.name;
+    shPrice.textContent = usd.format(priceOf(p)) + ' ' + t('c/u (precio base)','each (base price)');
+    const left = truck.get(String(p.id));
+    shStock.textContent = left != null ? '🚚 ' + t('En tu camión: ','On your truck: ') + qtyFmt.format(left) : '';
+    shStock.hidden = left == null;
+    removeBtn.hidden = !inCart;
+    addBtn.textContent = inCart ? t('Cambiar cantidad','Update quantity') : t('Agregar a la factura','Add to invoice');
+    paint(); sheet.showModal();
+  };
+
+  function drawGrid() {
+    const q = customerSearchText(search.value);
+    let list = active.filter(p => !q || customerSearchText(p.name).includes(q));
+    list = list.sort(sortSel.value === 'name' ? (a, b) => a.name.localeCompare(b.name, lang)
+      : sortSel.value === 'price' ? (a, b) => priceOf(a) - priceOf(b)
+      : (a, b) => (sold.get(String(b.id)) ?? 0) - (sold.get(String(a.id)) ?? 0) || a.name.localeCompare(b.name, lang));
+    grid.replaceChildren(...list.map((p, i) => {
+      const inCart = cart.items.find(x => String(x.product_id) === String(p.id));
+      const left = truck.get(String(p.id));
+      const card = el('button', {type:'button', class:'cat-card' + (inCart ? ' in-cart' : '')},
+        el('span', {class:'cat-art', style:{background:'linear-gradient(135deg,' + PALETTE[i % PALETTE.length] + ',#1a1417)'}}, emojiFor(p.name)),
+        inCart && el('span', {class:'cat-badge'}, qtyFmt.format(inCart.quantity)),
+        el('span', {class:'cat-name'}, p.name),
+        el('span', {class:'cat-price'}, usd.format(priceOf(p))),
+        left != null && el('span', {class:'cat-stock' + (left <= 0 ? ' out' : '')}, '🚚 ' + qtyFmt.format(left)));
+      card.addEventListener('click', () => open(p));
+      return card;
+    }));
+    if (!list.length) grid.append(el('p', {class:'muted'}, t('No hay productos con ese nombre.','No products with that name.')));
+  }
+
+  // ----- factura en formación -----
+  const cartList = el('div', {class:'cart-list'});
+  const cartBar = el('div', {class:'cart-bar'});
+  function drawCart() {
+    const rows = cart.items.map(i => ({...i, p: active.find(p => String(p.id) === String(i.product_id))})).filter(r => r.p);
+    const total = rows.reduce((a, r) => a + Math.round(r.quantity * priceOf(r.p) * 100) / 100, 0);
+    cartList.replaceChildren(...(rows.length ? rows.map(r => {
+      const edit = el('button', {type:'button', class:'cart-row'},
+        el('span', {class:'cart-qty'}, qtyFmt.format(r.quantity)),
+        el('span', {class:'cart-name'}, r.p.name, el('small', {class:'muted'}, usd.format(priceOf(r.p)) + ' c/u')),
+        el('strong', {}, usd.format(Math.round(r.quantity * priceOf(r.p) * 100) / 100)));
+      edit.addEventListener('click', () => open(r.p));
+      return edit;
+    }) : [el('p', {class:'muted cart-empty'}, t('Toca un producto del catálogo para empezar la factura.','Tap a catalog product to start the invoice.'))]));
+    const go = el('button', {type:'button', class:'cart-go', disabled: !rows.length}, t('Hacer factura →','Make invoice →'));
+    go.addEventListener('click', () => { writeCart(ctx, cart); ctx.go('orders', cart.customerId ? {customerId: cart.customerId} : {}); });
+    const clear = el('button', {type:'button', class:'cart-clear', hidden: !rows.length}, t('Vaciar','Clear'));
+    clear.addEventListener('click', () => { if (confirm(t('¿Vaciar la factura en formación?','Clear the invoice in progress?'))) { cart = {items: [], customerId: cart.customerId}; save(); } });
+    cartBar.replaceChildren(el('div', {class:'cart-sum'}, el('span', {}, rows.length + ' ' + (rows.length === 1 ? t('producto','product') : t('productos','products'))), el('strong', {}, usd.format(total))), clear, go);
+  }
+
+  search.addEventListener('input', drawGrid);
+  sortSel.addEventListener('change', drawGrid);
+  drawGrid(); drawCart();
+  host.append(
+    el('div', {class:'cat-tools'}, el('div', {class:'cust-search'}, search), sortSel),
+    el('div', {class:'cat-layout'},
+      el('section', {class:'cat-main'}, grid),
+      el('aside', {class:'panel cart-panel'}, el('h2', {}, '🧾 ' + t('Factura en formación','Invoice in progress')),
+        el('p', {class:'muted'}, t('Precios base. Al hacer la factura se aplican los precios especiales del cliente.','Base prices. Customer special prices apply when you make the invoice.')),
+        cartList)),
+    cartBar, sheet);
+}
