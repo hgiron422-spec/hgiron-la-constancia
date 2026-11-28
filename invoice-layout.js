@@ -104,8 +104,24 @@ body{margin:0;color:${colors.ink};font:12.5px/1.45 "Inter",system-ui,-apple-syst
 .tools{max-width:8.5in;margin:14px auto 0;padding-inline:10px;display:flex;gap:8px}
 .tools button{border:0;border-radius:8px;padding:10px 18px;color:#fff;background:${colors.accent};font:700 14px system-ui;cursor:pointer;box-shadow:0 4px 14px rgba(155,28,53,.25)}
 @media screen and (max-width:600px){.inner{padding:18px 14px 0}.mast{flex-direction:column-reverse;gap:14px}.mast-title{text-align:left}.mast-title h1{font-size:24px}.mast-issuer{gap:10px}.brand{font-size:17px}.invoice-mark{width:1.1in;height:.55in}.invoice-mark svg{width:.75in}.metadata,.summary,.signatures{grid-template-columns:1fr}.items th,.items td{padding:6px 4px;font-size:10.5px}.items th{font-size:8px;letter-spacing:.2px}.items col:nth-child(2){width:34%}.items col:nth-child(3){width:16%}.items col:nth-child(4){width:20%}.items col:nth-child(5){width:22%}.items col:nth-child(1){width:8%}.invoice-footer{margin-inline:14px}}
-@page{size:letter;margin:10mm}
-@media print{body{background:#fff}.sheet{max-width:none;margin:0;box-shadow:none;border-radius:0}.tools{display:none}thead{display:table-header-group}tr,.mast,.metadata,.canceled,.summary{break-inside:avoid}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+@page{size:letter;margin:7mm 8mm}
+@media print{
+ body{background:#fff;font-size:11px;line-height:1.32}
+ .sheet{max-width:none;margin:0;box-shadow:none;border-radius:0;padding-bottom:0}
+ .band{height:6px}.inner{padding:12px 16px 0}
+ .tools,.watermark{display:none}
+ .mast{padding-bottom:10px;gap:14px}.invoice-mark{width:1.35in;height:.68in}.invoice-mark svg{width:.95in}
+ .brand{font-size:19px}.mast-title h1{font-size:25px}.invoice-number{margin-top:4px}.state-pill{margin-top:5px;padding:3px 9px}
+ .metadata{margin:10px 0;gap:10px}.meta-card{padding:8px 12px}.meta-field{padding:1px 0}.buyer strong{font-size:14px}
+ .items th,.items td{padding:4px 8px}.counts{margin-top:4px}
+ .summary{margin-top:10px;gap:10px}.payment,.terms{padding:8px 12px}.terms{margin-top:8px}
+ .total-line{padding:4px 12px}.grand{padding:7px 12px;font-size:14px}.due-box{margin-top:6px;padding:7px 12px}.due-box strong{font-size:15px}
+ .signatures{margin-top:22px;gap:24px}
+ .invoice-offerings{margin-top:10px;padding:6px 12px}
+ .invoice-footer{margin:10px 16px 0;padding-top:6px}
+ thead{display:table-header-group}tr,.mast,.metadata,.canceled,.summary,.signatures,.invoice-footer{break-inside:avoid}
+ *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}
 `;
 
 export function populateInvoiceDocument(doc,invoice,printAction,offerings=invoiceOfferings){
