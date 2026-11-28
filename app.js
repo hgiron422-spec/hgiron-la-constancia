@@ -236,7 +236,8 @@ function go(id,options={}){
   if(!isOnline()){notify(t2('Conéctate para abrir otro módulo.','Reconnect to open another module.'),{error:true});return;}
   section=id;
   sectionOptions=id==='payments'&&/^\d{1,19}$/.test(options.orderId??'')?{orderId:options.orderId}:
-    id==='customers'&&typeof options.salesRouteId==='string'&&/^[1-9]\d{0,18}$/.test(options.salesRouteId)?{salesRouteId:options.salesRouteId}:{};
+    id==='customers'&&typeof options.salesRouteId==='string'&&/^[1-9]\d{0,18}$/.test(options.salesRouteId)?{salesRouteId:options.salesRouteId}:
+    id==='orders'&&/^[1-9]\d{0,18}$/.test(String(options.customerId??''))?{customerId:String(options.customerId)}:{};
   notify(null);renderApp();
 }
 

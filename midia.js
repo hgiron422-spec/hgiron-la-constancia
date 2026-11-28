@@ -89,7 +89,7 @@ function routeTimeline(ctx, day, {readOnly = false} = {}) {
       (s.direccion || s.latitude != null) && el('a', {href:mapUrl(s), target:'_blank', rel:'noopener'}, '📍 ' + t('Mapa','Map')));
     if (!readOnly) {
       const order = el('button', {type:'button', class:'soft-primary'}, '🧾 ' + t('Pedido','Order'));
-      order.addEventListener('click', () => ctx.go('orders'));
+      order.addEventListener('click', () => ctx.go('orders', {customerId: s.customer_id}));
       const visit = el('button', {type:'button'}, '✔ ' + t('Visita','Visit'));
       visit.addEventListener('click', () => ctx.go('visits'));
       actions.append(order, visit);

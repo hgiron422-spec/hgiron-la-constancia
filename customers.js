@@ -264,7 +264,7 @@ export async function mountCustomers(section,ctx,host) {
       const phone=String(customer.Telefono_cliente??'').replace(/[^\d+]/g,'');
       const call=phone.length>=7&&el('a',{href:'tel:'+phone},t('Llamar','Call'));
       const order=canSell&&section==='customers'&&el('button',{type:'button',class:'soft-primary'},t('Nuevo pedido','New order'));
-      if(order)order.addEventListener('click',()=>ctx.go('orders'));
+      if(order)order.addEventListener('click',()=>ctx.go('orders',{customerId:customerNumber(customer)}));
       if(section==='visits'){visit.className='soft-primary';}
       const routeBits=[namedRoute&&t('Ruta ','Route ')+namedRoute.name,stop!=null&&t('Parada ','Stop ')+stop].filter(Boolean).join(' · ');
       const sellerName=isAdmin&&(vendorId==null?t('Sin vendedor asignado','No salesperson assigned'):(staff.find(person=>String(person.id)===String(vendorId))?.label??t('Vendedor #','Salesperson #')+vendorId));

@@ -1,7 +1,7 @@
 import {mountSellerSales} from './seller-sales.js';
 import {checkedCredits,orderCreditLines,creditInvoiceItems,creditCents,creditForm} from './product-credit.js';
 import {makeWeightEditor,showRecordedWeight,weightInvoiceDetails,totalRecordedWeight} from './measured-weight.js';
-import {customerNumberSelection,customerNumber,customerNumberLabel,customerIdArg,filterCustomers} from './customer-number.js';
+import {customerNumberSelection,customerNumber,customerNumberLabel,customerIdArg,filterCustomers,customerSearchText} from './customer-number.js';
 import {canEditOrders,makeOrderEditor} from './order-edit.js';
 import {deliveryModeLabel,isDirectOrder,warehouseOrdersQuery,warehouseReadyOrders} from './delivery-mode.js';
 import {quantityMilli,orderLineCents,availableQuantity} from './quantities.js';
@@ -195,18 +195,50 @@ function searchableChoice(ctx,u,entries,{searchLabel,label,placeholder,noMatches
   return {select,node:el('div',{class:'ops-customer-picker'},field(searchLabel,search),field(label,select),feedback),
     clear(){select.value='';search.value='';filter();}};
 }
+// Fast customer picker: instant tappable results, recent customers, search by name, number, address or phone.
 function searchableCustomer(ctx,u,customers){
-  const {t}=u;
-  const entries=customers.map(customer=>({id:customerNumber(customer),name:customer.Nombre_cliente??customerNumberLabel(customer,t),
-    address:customer.Direccion_cliente?.trim()??''})).filter(customer=>customer.id)
-    .map(customer=>({...customer,label:[customer.name,customer.address,customerNumberLabel(customer,t)].filter(Boolean).join(' · ')}));
-  return searchableChoice(ctx,u,entries,{
-    searchLabel:t('Buscar cliente por nombre o número','Find customer by name or number'),label:t('Cliente','Customer'),
-    searchPlaceholder:t('Nombre o # de cliente','Name or customer #'),
-    filterRows:(rows,query)=>filterCustomers(rows,query,row=>row.name+' '+row.address),
-    placeholder:t('Seleccionar cliente','Select customer'),noMatches:t('No hay clientes con ese nombre o número.','No customers with that name or number.'),
-    missingSelection:t('La selección se quitó. Elige otro cliente de la lista.','Selection cleared. Choose another customer from the list.')
-  });
+  const {el}=ctx,{t,pick}=u;
+  const entries=customers.map(c=>({id:customerNumber(c),name:c.Nombre_cliente??customerNumberLabel(c,t),
+    address:c.Direccion_cliente?.trim()??'',phone:c.Telefono_cliente?.trim()??''})).filter(c=>c.id);
+  const byId=new Map(entries.map(c=>[c.id,c]));
+  const select=pick(entries.map(c=>[c.id,c.name]),{required:true,placeholder:t('Seleccionar cliente','Select customer')});
+  select.hidden=true;select.tabIndex=-1;select.required=false;
+  const recentKey='lc.recentCustomers';
+  const recent=()=>{try{return (JSON.parse(localStorage.getItem(recentKey)||'[]')).filter(id=>byId.has(id)).slice(0,6);}catch{return [];}};
+  const remember=id=>{try{localStorage.setItem(recentKey,JSON.stringify([id,...recent().filter(x=>x!==id)].slice(0,12)));}catch{}};
+  const search=el('input',{type:'search',autocomplete:'off',enterkeyhint:'search',placeholder:t('Nombre, #, dirección o teléfono','Name, #, address or phone'),'aria-label':t('Buscar cliente','Find customer')});
+  const results=el('div',{class:'cust-results',role:'listbox'});
+  const chosen=el('div',{class:'cust-chosen',hidden:true});
+  const hint=el('p',{class:'muted cust-hint',role:'status','aria-live':'polite'});
+  const rank=(row,q)=>{const n=customerSearchText(row.name);return n.startsWith(q)?0:n.split(/\s+/).some(w=>w.startsWith(q))?1:2;};
+  const choose=id=>{
+    select.value=id||'';select.dispatchEvent(new Event('change'));
+    const c=byId.get(id);
+    if(c){remember(id);search.value='';results.replaceChildren();hint.textContent='';
+      const change=el('button',{type:'button',class:'small'},t('Cambiar','Change'));
+      change.addEventListener('click',()=>{choose('');search.focus();});
+      chosen.replaceChildren(el('div',{},el('strong',{},c.name),el('span',{class:'muted'},[customerNumberLabel(c.id,t),c.address].filter(Boolean).join(' · '))),change);
+      chosen.hidden=false;search.parentElement.hidden=true;
+    }else{chosen.hidden=true;search.parentElement.hidden=false;draw();}
+  };
+  const row=c=>{const b=el('button',{type:'button',class:'cust-row',role:'option'},el('strong',{},c.name),el('span',{class:'muted'},[customerNumberLabel(c.id,t),c.address,c.phone].filter(Boolean).join(' · ')));
+    b.addEventListener('click',()=>choose(c.id));return b;};
+  function draw(){
+    const q=customerSearchText(search.value);
+    if(!q){const r=recent().map(id=>byId.get(id));
+      results.replaceChildren(...(r.length?[el('p',{class:'cust-label'},t('Recientes','Recent')),...r.map(row)]:[]));
+      hint.textContent=r.length?'':t('Escribe 2 o 3 letras del nombre, el número, la dirección o el teléfono.','Type 2–3 letters of the name, the number, the address or the phone.');return;}
+    const matches=filterCustomers(entries,search.value,c=>c.name+' '+c.address+' '+c.phone)
+      .sort((a,b)=>rank(a,q)-rank(b,q)||a.name.localeCompare(b.name,ctx.lang));
+    results.replaceChildren(...matches.slice(0,8).map(row));
+    hint.textContent=!matches.length?t('No hay clientes con eso. Prueba con otra parte del nombre o el teléfono.','No customers match. Try another part of the name or the phone.')
+      :matches.length>8?t('Mostrando 8 de ','Showing 8 of ')+matches.length+t('. Escribe un poco más.','. Type a bit more.'):'';
+  }
+  search.addEventListener('input',draw);
+  search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();results.querySelector('.cust-row')?.click();}});
+  draw();
+  const node=el('div',{class:'ops-customer-picker'},el('span',{class:'cust-title'},t('Cliente','Customer')),chosen,el('div',{class:'cust-search'},search),results,hint,select);
+  return {select,node,clear(){choose('');search.value='';draw();},set(id){if(byId.has(String(id)))choose(String(id));}};
 }
 function searchableProduct(ctx,u,products){
   const {t}=u;
@@ -235,6 +267,7 @@ async function orders(ctx,host,u) {
   const orderItems=[...invoiceItems.values()].flatMap(items=>items??[]);
   const customerPicker=searchableCustomer(ctx,u,customers);
   const cust=customerPicker.select;
+  if(ctx.sectionOptions?.customerId)queueMicrotask(()=>{customerPicker.set(ctx.sectionOptions.customerId);customerPicker.node.closest('details')?.setAttribute('open','');customerPicker.node.scrollIntoView({behavior:'smooth',block:'center'});});
   const notes = node('text',{maxlength:'400'});
   const mode=pick(['same_day','warehouse'].map(value=>[value,deliveryModeLabel(value,t)]),{required:true,placeholder:t('Seleccionar opción','Select an option'),'aria-describedby':'order-delivery-help'});
   const modeHelp=el('p',{id:'order-delivery-help',class:'muted'},t('Entrega hoy: el vendedor lleva el producto. Enviar a bodega: la bodega prepara y despacha el pedido.','Deliver today: the seller has the product. Send to warehouse: warehouse staff prepare and dispatch the order.'));
@@ -290,7 +323,7 @@ async function orders(ctx,host,u) {
     if(items.length)items.forEach(addLine);else addLine();
   }
   function restoreDraft(){
-    customerPicker.clear();cust.value=String(draft.customer_id);mode.value=draft.mode;notes.value=draft.notes??'';
+    customerPicker.set(draft.customer_id);mode.value=draft.mode;notes.value=draft.notes??'';
     resetLineItems(draft.items);credits?.restore(draft.credits??[]);estimate();updateWeight();reviewBox.replaceChildren();create.hidden=false;
   }
   function saveArgs(values){
