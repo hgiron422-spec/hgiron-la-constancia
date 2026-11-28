@@ -520,17 +520,26 @@ async function orders(ctx,host,u) {
   const orderEditor=ownerCanEdit?makeOrderEditor(ctx,u,products):null;
   function renderRecentOrders(){
     const visible=role==='admin'?rows.filter(row=>paymentFilter(stateFor(row),paymentSelect.value)):rows;
-    orderResults.replaceChildren(table([t('Pedido','Order'),...(selling?[t('Factura n.º','Invoice no.')]:[]),t('Cliente','Customer'),t('Estado del pedido','Order status'),t('Tipo de entrega','Delivery method'),t('Total','Total'),
-      ...(role==='admin'?[t('Estado de pago','Payment status')]:[]),t('Acción','Action')],visible.map(r=>[
-      '#'+r.id,...(selling?[invoiceNumber(r.invoice_number_text)||'—']:[]),customerName(customers,r.customer_id),status(r.status),deliveryModeLabel(r.delivery_mode,t)||'—',cash(total(r)),...(role==='admin'?[paymentCell(r)]:[]),el('div',{class:'ops-actions'},
-        ...(orderEditor&&r.status==='pending'?[button(t('Editar pedido','Edit order'),()=>orderEditor.open(r.id),{refresh:false})]:[]),
+    // Compact cards: number, customer and total up top; status chips; actions in one row.
+    orderResults.replaceChildren(visible.length?el('div',{class:'order-list'},...visible.map(r=>{
+      const actions=[
+        ...(orderEditor&&r.status==='pending'?[button(t('Editar','Edit'),()=>orderEditor.open(r.id),{refresh:false})]:[]),
         ...(['admin','bodega'].includes(role)&&r.status==='pending'&&!isDirectOrder(r) ? [button(t('Confirmar y reservar','Confirm and reserve'),()=>db.rpc('lc_confirm_order',{p_order_id:r.id}))] : []),
         ...(role==='admin'&&['pending','confirmed'].includes(r.status) ? [button(t('Cancelar','Cancel'),()=>{
           if(!window.confirm(t('¿Cancelar este pedido? Se liberará cualquier reserva.','Cancel this order? Any reservation will be released.')))return {cancelled:true};
           return db.rpc('lc_cancel_order',{p_order_id:r.id});
         })] : []),
-        ...(selling?invoiceActions(r):[]))
-    ])));
+        ...(selling?invoiceActions(r):[])];
+      const inv=selling?invoiceNumber(r.invoice_number_text):'';
+      return el('article',{class:'order-card'},
+        el('div',{class:'order-top'},
+          el('div',{class:'order-id'},el('strong',{},customerName(customers,r.customer_id)),
+            el('span',{class:'muted'},'#'+r.id+(inv?' · '+t('Factura ','Invoice ')+inv:''))),
+          el('strong',{class:'order-total'},cash(total(r)))),
+        el('div',{class:'order-tags'},el('span',{class:'tag'},status(r.status)),r.delivery_mode&&el('span',{class:'tag'},deliveryModeLabel(r.delivery_mode,t)),
+          role==='admin'&&el('div',{class:'order-pay'},paymentCell(r))),
+        actions.length&&el('div',{class:'order-actions'},...actions));
+    })):el('p',{class:'ops-empty'},t('No hay pedidos con ese filtro.','No orders match this filter.')));
   }
   paymentSelect.addEventListener('change',renderRecentOrders);
   renderRecentOrders();
