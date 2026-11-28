@@ -1,0 +1,33 @@
+const CACHE = 'la-constancia-shell-8b38a44469205421';
+const ROOT = new URL('./', self.location.href);
+// Only static frontend assets; never cache auth requests or database responses.
+const known = /^(?:|index\.html|[a-z][a-z0-9_.-]*\.(?:js|css|svg|png|webmanifest))$/;
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(["./", "./api.js", "./app.js", "./config.js", "./customer-number.js", "./customers.js", "./delivery-mode.js", "./finance.js", "./icon.svg", "./invoice-fonts.js", "./invoice-layout.js", "./invoice-logo.js", "./invoice-offerings.js", "./invoice-pdf.js", "./manifest.webmanifest", "./measured-weight.js", "./offline.js", "./operations.css", "./operations.js", "./order-edit.js", "./payment-status.js", "./product-credit.js", "./quantities.js", "./sales-routes.js", "./secretary.js", "./seller-sales.js", "./staff.js", "./style.css"].map(p=>new URL(p,ROOT).href))).then(()=>self.skipWaiting()));
+});
+self.addEventListener('activate', event=>{
+  event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('la-constancia-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));
+});
+self.addEventListener('fetch', event=>{
+  const request=event.request, url=new URL(request.url);
+  if(request.method!=='GET' || url.origin!==ROOT.origin || !url.pathname.startsWith(ROOT.pathname) || url.search || !known.test(url.pathname.slice(ROOT.pathname.length))) return;
+  if(request.headers.has('authorization')) return;
+  event.respondWith((async()=>{
+    const cache=await caches.open(CACHE);
+    try {
+      const res=await fetch(request);
+      if(res.ok && res.type==='basic' && !/no-store/i.test(res.headers.get('cache-control')??'')) {
+        await cache.put(request,res.clone()).catch(()=>{});
+      }
+      return res;
+    } catch (error) {
+      const hit=await cache.match(request);
+      if(hit) return hit;
+      if(request.mode==='navigate') {
+        const shell=await cache.match(ROOT.href);
+        if(shell) return shell;
+      }
+      throw error;
+    }
+  })());
+});

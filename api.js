@@ -1,0 +1,156 @@
+const states = new Map();
+
+export function isPublicKey(value) {
+  if (typeof value !== 'string') return false;
+  if (/^sb_publishable_[\w-]+$/.test(value)) return true;
+  if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(value)) return false;
+  try {
+    const payload = JSON.parse(atob(value.split('.')[1].replaceAll('-', '+').replaceAll('_', '/')));
+    return payload.role === 'anon';
+  } catch { return false; }
+}
+
+export function createClient(config, { request = fetch.bind(globalThis), storage = globalThis.sessionStorage, clock = Date.now } = {}) {
+  const url = new URL(config.supabaseUrl);
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash || !isPublicKey(config.supabaseKey)) {
+    throw new Error('Supabase requires a valid HTTPS project URL and a publishable key.');
+  }
+  const namespace = 'la-constancia.session.' + url.hostname;
+  let session;
+  try { session = JSON.parse(storage.getItem(namespace) || 'null'); } catch { session = null; }
+  if (!session?.access_token || !session?.refresh_token) session = null;
+  function save(value) {
+    session = value;
+    try { if (value) storage.setItem(namespace, JSON.stringify(value)); else storage.removeItem(namespace); } catch {}
+    return value;
+  }
+  function normalize(data) {
+    if (typeof data?.access_token !== 'string' || typeof data?.refresh_token !== 'string') throw new Error('Invalid authentication response');
+    return { access_token: data.access_token, refresh_token: data.refresh_token, expires_at: Number(data.expires_at) || Math.floor(clock() / 1000) + Number(data.expires_in || 3600) };
+  }
+  async function send(path, { method = 'GET', body, token, query, prefer } = {}) {
+    const endpoint = new URL(path, url);
+    for (const [key, value] of Object.entries(query || {})) {
+      if (value !== undefined && value !== null) endpoint.searchParams.set(key, String(value));
+    }
+    const headers = { apikey: config.supabaseKey, Accept: 'application/json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (prefer) headers.Prefer = prefer;
+    const response = await request(endpoint, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' });
+    const raw = await response.text();
+    let data;
+    try { data = raw ? JSON.parse(raw) : null; } catch { data = null; }
+    if (!response.ok) {
+      const error = new Error(data?.message || data?.msg || data?.error_description || ('HTTP ' + response.status));
+      error.status = response.status;
+      error.code = data?.error_code || data?.code;
+      throw error;
+    }
+    return data;
+  }
+  let refreshInFlight = null;
+  let generation = 0;
+  function checkGeneration(expected) {
+    if (generation !== expected) throw Object.assign(new Error('Session changed'), { status:401, code:'session_changed' });
+  }
+  function clearSetup() {
+    states.delete(namespace);
+    try { storage.removeItem(namespace + '.setup'); } catch {}
+  }
+  async function token(force = false, expected = generation) {
+    checkGeneration(expected);
+    if (!session) throw Object.assign(new Error('Session required'), { status: 401 });
+    if (!force && session.expires_at > Math.floor(clock() / 1000) + 30) return session.access_token;
+    if (!refreshInFlight || refreshInFlight.generation !== expected) {
+      const previous = session;
+      const refresh = { generation:expected, promise:null };
+      refreshInFlight = refresh;
+      refresh.promise = send('/auth/v1/token', { method: 'POST', body: { refresh_token: previous.refresh_token }, query: { grant_type: 'refresh_token' } })
+        .then(data => {
+          checkGeneration(expected);
+          if (session !== previous) throw Object.assign(new Error('Session changed'), { status: 401, code:'session_changed' });
+          return save(normalize(data)).access_token;
+        })
+        .catch(error => {
+          if (generation === expected && session === previous && (error.status === 400 || error.status === 401)) save(null);
+          throw error;
+        })
+        .finally(() => { if (refreshInFlight === refresh) refreshInFlight = null; });
+    }
+    return refreshInFlight.promise;
+  }
+  async function authorized(path, options = {}) {
+    const expected = generation;
+    const oldToken = await token(false,expected);
+    checkGeneration(expected);
+    try {
+      const result = await send(path, { ...options, token:oldToken });
+      checkGeneration(expected);
+      return result;
+    } catch (error) {
+      checkGeneration(expected);
+      if (error.status !== 401 || !session) throw error;
+      const retryToken = session.access_token === oldToken ? await token(true,expected) : session.access_token;
+      checkGeneration(expected);
+      const result = await send(path, { ...options, token:retryToken });
+      checkGeneration(expected);
+      return result;
+    }
+  }
+  const tablePath = table => '/rest/v1/' + encodeURIComponent(table);
+  return {
+    auth: {
+      async signIn(email, password) {
+        const expected = ++generation;
+        save(null); clearSetup();
+        const res = await send('/auth/v1/token', { method: 'POST', body: { email, password }, query: { grant_type: 'password' } });
+        checkGeneration(expected);
+        save(normalize(res));
+        try { return await authorized('/auth/v1/user'); } catch (error) { if(generation===expected)save(null); throw error; }
+      },
+      async recover(email, redirectTo) {
+        const destination = new URL(redirectTo);
+        if (destination.protocol !== 'https:' || destination.origin !== globalThis.location?.origin || destination.hash || destination.search || destination.username || destination.password) throw new Error('Invalid recovery redirect');
+        return send('/auth/v1/recover', { method:'POST', body:{email}, query:{redirect_to:destination.href} });
+      },
+      async importFragment(fragment) {
+        const params = new URLSearchParams(fragment.replace(/^#/, ''));
+        const type = params.get('type');
+        if (!['invite', 'recovery'].includes(type) || !params.has('access_token') || !params.has('refresh_token')) return null;
+        const expected = ++generation;
+        const incoming = Object.fromEntries(params);
+        clearSetup(); save(normalize(incoming));
+        try { await authorized('/auth/v1/user'); } catch (error) { if(generation===expected)save(null); throw error; }
+        checkGeneration(expected);
+        try { storage.setItem(namespace + '.setup', type); } catch {}
+        states.set(namespace, type);
+        return type;
+      },
+      needsPassword() {
+        try { return Boolean(states.get(namespace) || storage.getItem(namespace + '.setup')); } catch { return states.has(namespace); }
+      },
+      async setPassword(password) {
+        const result = await authorized('/auth/v1/user', { method: 'PUT', body: { password } });
+        clearSetup();
+        return result;
+      },
+      user: () => session ? authorized('/auth/v1/user') : Promise.resolve(null),
+      async signOut() {
+        const previous = session;
+        generation++;
+        save(null); clearSetup();
+        if (previous) {
+          try { await send('/auth/v1/logout', { method: 'POST', token: previous.access_token, query: { scope: 'local' } }); } catch {}
+        }
+      },
+    },
+    list: (table, query = {}) => authorized(tablePath(table), { query }),
+    insert: (table, data) => authorized(tablePath(table), { method: 'POST', body: data, prefer: 'return=representation' }),
+    update: (table, data, query) => {
+      if (!query || !Object.keys(query).some(key => !['select', 'order', 'limit', 'offset'].includes(key))) throw new Error('Update requires an explicit filter');
+      return authorized(tablePath(table), { method: 'PATCH', query, body: data, prefer: 'return=representation' });
+    },
+    rpc: (name, args = {}) => authorized('/rest/v1/rpc/' + encodeURIComponent(name), { method: 'POST', body: args }),
+  };
+}
