@@ -361,3 +361,7 @@ details.fold[open]>summary::after{transform:rotate(180deg)}
 .ops-panel .cust-chosen button{min-height:34px;padding:.2rem .7rem;font-size:.8rem}
 .cust-hint{margin:0;font-size:.8rem}
 .cust-hint:empty{display:none}
+
+/* Foto del comprobante */
+.receipt-field input[type=file]{padding:.5rem;min-height:auto;font-size:.85rem}
+.receipt-preview{max-width:160px;max-height:160px;object-fit:cover;border-radius:10px;border:1px solid var(--line-strong);margin-top:.35rem}

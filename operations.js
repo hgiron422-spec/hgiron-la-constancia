@@ -1023,10 +1023,18 @@ async function payments(ctx,host,u) {
         t('Saldo tras pagos verificados: ','Balance after verified payments: ')+cash(data.afterVerified/100));
   });
   let payKey=uuid();
-  const save=form([fastOrderPicker(ctx,u,order,orders,customers,t('Pedido','Order')),balance,field(t('Monto USD','Amount USD'),amount),field(t('Forma de pago','Payment method'),method),refLabelField,bankField],t('Registrar cobro','Record payment'),async()=>{
+  const receiptMod=await import('./receipts.js');
+  const photo=receiptMod.photoInput(ctx);photo.node.hidden=true;
+  method.addEventListener('change',()=>{photo.node.hidden=!['check','zelle'].includes(method.value);if(photo.node.hidden)photo.clear();});
+  const save=form([fastOrderPicker(ctx,u,order,orders,customers,t('Pedido','Order')),balance,field(t('Monto USD','Amount USD'),amount),field(t('Forma de pago','Payment method'),method),refLabelField,bankField,photo.node],t('Registrar cobro','Record payment'),async()=>{
     if(typeof navigator!=='undefined'&&navigator.onLine===false)throw new Error(t('Conéctate para registrar cobros. No se guardan sin conexión.','Connect to record payments. Payments are not stored offline.'));
     const r=await db.rpc('lc_record_payment',{p_order_id:Number(order.value),p_amount:Number(amount.value),p_method:method.value,p_reference:ref.value.trim()||null,p_request_id:payKey,p_bank:method.value==='check'?bank.value.trim():''});
     payKey=uuid();
+    const file=photo.file();
+    if(file&&r){
+      try{await receiptMod.uploadReceipt(ctx,r,file);photo.clear();}
+      catch{ctx.notify(t('El cobro se guardó, pero la foto no se pudo subir. Súbela desde la lista de cobros con "📷 Subir foto".','The payment was saved, but the photo could not be uploaded. Upload it from the payments list with "📷 Upload photo".'),{error:true});}
+    }
     return r;
   });
   const paymentDate = p => (p.recorded_at??p.created_at??'').slice(0,10);
@@ -1043,8 +1051,21 @@ async function payments(ctx,host,u) {
       t('Estado: ','Status: ')+status(p.status)
     ];
   };
+  const myId=String(ctx.profile?.id??'');
   const actions = p => {
     const items=[];
+    if(p.receipt_path){
+      items.push(button('📷 '+t('Ver comprobante','View receipt'),()=>receiptMod.openReceipt(ctx,p.receipt_path),{refresh:false}));
+    }else if(['check','zelle'].includes(p.method)&&p.status!=='rejected'&&(role==='admin'||String(p.recorded_by)===myId)){
+      const pickFile=el('input',{type:'file',accept:'image/*',capture:'environment',hidden:true});
+      const up=button('📷 '+t('Subir foto','Upload photo'),()=>{pickFile.click();return {cancelled:true};},{refresh:false});
+      pickFile.addEventListener('change',async()=>{
+        const f=pickFile.files?.[0];if(!f)return;up.disabled=true;
+        try{await receiptMod.uploadReceipt(ctx,p.id,f);ctx.notify(t('Foto del comprobante guardada.','Receipt photo saved.'));ctx.refresh();}
+        catch{ctx.notify(t('No se pudo subir la foto. Revisa la conexión e inténtalo otra vez.','Could not upload the photo. Check your connection and try again.'),{error:true});up.disabled=false;}
+      });
+      items.push(up,pickFile);
+    }
     if(role==='admin'&&p.status==='pending') {
       items.push(button(t('Verificar','Verify'),()=>db.rpc('lc_verify_payment',{p_payment_id:p.id,p_approve:true})),
         button(t('Rechazar','Reject'),()=>db.rpc('lc_verify_payment',{p_payment_id:p.id,p_approve:false})));

@@ -126,7 +126,9 @@ export async function mountSecretary(ctx,host){
   }
   function historyLine(row,p){
     const paymentId=idOf(p.id);
-    const entry=el('div',{class:'ops-actions'},text(
+    const photo=typeof p.receipt_path==='string'&&p.receipt_path?el('button',{type:'button',class:'small'},'📷 '+t('Ver comprobante','View receipt')):null;
+    photo?.addEventListener('click',()=>import('./receipts.js').then(m=>m.openReceipt(ctx,p.receipt_path)).catch(()=>ctx.notify?.(t('No se pudo abrir la foto.','Could not open the photo.'),{error:true})));
+    const entry=el('div',{class:'ops-actions'},photo,text(
       dateOf(p.recorded_at)+' · '+(methods[p.method]??'—')+' · '+money(parseMoney(p.amount))+' · '+
       (p.status==='verified'?t('Verificado','Verified'):p.status==='pending'?t('Por verificar','Awaiting verification'):t('No verificado','Not verified'))+
       (p.reference?' · '+p.reference:'')));

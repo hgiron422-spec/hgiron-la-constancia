@@ -153,5 +153,24 @@ export function createClient(config, { request = fetch.bind(globalThis), storage
       return authorized(tablePath(table), { method: 'PATCH', query, body: data, prefer: 'return=representation' });
     },
     rpc: (name, args = {}) => authorized('/rest/v1/rpc/' + encodeURIComponent(name), { method: 'POST', body: args }),
+    storage: {
+      // Private-bucket upload; path segments are encoded one by one.
+      async upload(bucket, path, blob) {
+        const enc = String(path).split('/').map(encodeURIComponent).join('/');
+        const access = await token();
+        const response = await request(new URL('/storage/v1/object/' + encodeURIComponent(bucket) + '/' + enc, url), {
+          method: 'POST', body: blob, cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+          headers: { apikey: config.supabaseKey, Authorization: 'Bearer ' + access, 'Content-Type': blob.type || 'application/octet-stream', 'x-upsert': 'false' } });
+        if (!response.ok) { let data = null; try { data = await response.json(); } catch {} throw Object.assign(new Error(data?.message || ('HTTP ' + response.status)), { status: response.status }); }
+        return path;
+      },
+      async signedUrl(bucket, path, expiresIn = 600) {
+        const enc = String(path).split('/').map(encodeURIComponent).join('/');
+        const data = await authorized('/storage/v1/object/sign/' + encodeURIComponent(bucket) + '/' + enc, { method: 'POST', body: { expiresIn } });
+        const rel = data?.signedURL || data?.signedUrl;
+        if (!rel) throw new Error('No signed URL');
+        return new URL('/storage/v1' + (rel.startsWith('/') ? rel : '/' + rel), url).href;
+      },
+    },
   };
 }
