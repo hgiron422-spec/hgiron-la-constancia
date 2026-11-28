@@ -489,7 +489,7 @@ async function orders(ctx,host,u) {
     const invoiceCredits=orderCreditLines(order);
     if(!invoiceCredits||!trustedInvoiceLines(order,items))return [el('span',{class:'muted'},t('Factura no disponible: faltan líneas verificadas.','Invoice unavailable: verified lines are missing.'))];
     const invoice={id:order.id,number,title:invoiceBrand+' · '+t('Factura','Invoice'),lang:ctx.lang,
-      customer:buyer.Nombre_cliente.trim(),customerAddress:buyer.Direccion_cliente,customerPhone:buyer.Telefono_cliente,date:(order.created_at??'').slice(0,10)||'—',dueDate:/^\d{4}-\d{2}-\d{2}$/.test(order.due_date??'')?order.due_date:'', status:status(order.status),deliveryMode:deliveryModeLabel(order.delivery_mode,t),
+      customer:buyer.Nombre_cliente.trim(),customerAddress:buyer.Direccion_cliente,customerPhone:buyer.Telefono_cliente,date:(()=>{const d=new Date(order.created_at??'');return Number.isNaN(d.getTime())?'—':new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(d);})(),dueDate:/^\d{4}-\d{2}-\d{2}$/.test(order.due_date??'')?order.due_date:'', status:status(order.status),deliveryMode:deliveryModeLabel(order.delivery_mode,t),
       canceled:['canceled','cancelled'].includes(order.status),
       items:items.map(item=>({name:item.product_name,measuredWeights:item.measured_weights,qty:String(item.quantity),price:cash(item.unit_price),amount:cash(orderLineCents(item.quantity,item.unit_price)/100)})),
       credits:creditInvoiceItems(invoiceCredits,ctx.lang,cash),creditTotal:invoiceCredits.length?cash(-Number(order.product_credit)):null,

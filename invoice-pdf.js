@@ -32,10 +32,12 @@ function wrap(text,width=57) {
   return output.concat(line||output.length?line?[line]:[]:['']);
 }
 const PAGE_LINES=37;
-const color='0 0 0';
+const color='0.608 0.110 0.208';
+const gold='0.690 0.553 0.243';
+const fill=(x,y,w,h,rgb)=>`q ${rgb} rg ${x} ${y} ${w} ${h} re f Q\n`;
 const textAt=(text,x,y,{font='F1',size=11,ink='0 0 0'}={})=>`BT /${font} ${size} Tf ${ink} rg 1 0 0 1 ${x} ${y} Tm ${hexText(text)} Tj ET\n`;
 
-const ink='0 0 0', muted='0 0 0', stroke='0.72 0.72 0.72';
+const ink='0.114 0.082 0.094', muted='0.427 0.365 0.388', stroke='0.86 0.80 0.82';
 const box=(x,y,w,h,{shade=stroke,width=0.55}={})=>shade+` RG ${width} w ${x} ${y} ${w} ${h} re S\n`;
 const rule=(y,x=44,right=568,{shade=stroke,width=0.55}={})=>shade+` RG ${width} w ${x} ${y} m ${right} ${y} l S\n`;
 // 144 x 72 points outside the stroke: two inches wide and one inch high on a 100% print.
@@ -127,7 +129,7 @@ function structuredPages(invoice,offerings){
   const offeredHeight=offeredLines.length?32+offeredLines.length*12:0;
   if(y-sumHeight-offeredHeight<62)chunks.push([]);
   return chunks.map((rows,index)=>{
-    let stream=rule(751,44,568,{shade:ink,width:1.4});
+    let stream=fill(0,782,612,10,color)+fill(408,782,204,10,gold)+rule(751,44,568,{shade:ink,width:1.4});
     stream+=loyaltyOval();
     stream+=textAt(invoiceBrand,204,717,{font:'F2',size:18});
     stream+=rightText(l.heading.toUpperCase(),568,715,{font:'F2',size:21,ink:color});
@@ -181,9 +183,9 @@ function structuredPages(invoice,offerings){
       }
       [[l.subtotal,invoice.subtotal],[l.discount,invoice.discount],...(invoice.creditTotal?[[l.credit,invoice.creditTotal]]:[]),[l.total,invoice.total]].forEach(([key,value],i)=>{
         const at=summaryTop-13-(i+(weight?1:0))*22, grand=key===l.total;
-        if(grand)stream+=box(307,at-7,261,24,{shade:ink,width:0.8});else stream+=rule(at-7,307);
-        stream+=textAt(key,319,at,{size:grand?11:10,font:grand?'F2':'F1',ink});
-        stream+=rightText(value,556,at,{size:grand?12:9.5,font:'F2',ink});
+        if(grand)stream+=fill(307,at-7,261,24,color);else stream+=rule(at-7,307);
+        stream+=textAt(key,319,at,{size:grand?11:10,font:grand?'F2':'F1',ink:grand?'1 1 1':ink});
+        stream+=rightText(value,556,at,{size:grand?12:9.5,font:'F2',ink:grand?'1 1 1':ink});
       });
       if(offeredLines.length){
         const offeredTop=top-sumHeight-7;
@@ -193,8 +195,8 @@ function structuredPages(invoice,offerings){
       }
     }
     stream+=rule(48);
-    stream+=textAt(invoiceBrand,44,32,{size:8,ink:muted});
-    if(index===chunks.length-1)stream+=textAt(l.thanks,246,32,{size:9,font:'F2',ink:color});
+    stream+=textAt(invoiceBrand+(invoice.lang==='en'?' · Distributed by La Constancia':' · Distribuido por La Constancia'),44,32,{size:8,ink:muted});
+    if(index===chunks.length-1)stream+=textAt(l.thanks,330,32,{size:9,font:'F2',ink:color});
     stream+=rightText(l.page+' '+(index+1)+' / '+chunks.length,568,32,{size:8,ink:muted});
     return stream;
   });

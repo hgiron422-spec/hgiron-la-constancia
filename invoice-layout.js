@@ -1,7 +1,7 @@
 import {invoiceOfferings,offeringsHeading,offeringsText} from './invoice-offerings.js';
 import {totalRecordedWeight,weightInvoiceDetails} from './measured-weight.js';
 import {panRicoHeight,panRicoLettering} from './invoice-logo.js';
-export const invoiceBrand='Emporia cakes and bakery';
+export const invoiceBrand='Emporia Cakes and Bakery';
 export const invoiceMark='Pan Rico';
 export const invoiceMarkRed='#a71926';
 export const invoiceIssuerContact=Object.freeze({address:'301 Market Drive, Suite M, Emporia, VA 23847',phones:Object.freeze(['(571) 404-2274','(571) 431-9598'])});
@@ -29,77 +29,143 @@ export function invoiceMarkNode(doc){
  path.setAttribute('fill',invoiceMarkRed);path.setAttribute('fill-rule','evenodd');
  svg.append(path);frame.append(svg);return frame;
 }
-const colors={accent:'#000',ink:'#000',muted:'#000',rule:'#b9b9b9',paper:'#fff'};
+const colors={accent:'#9b1c35',accentDark:'#6e1226',gold:'#b08d3e',goldSoft:'#f7f0e1',ink:'#1d1518',muted:'#6d5d63',rule:'#e6dadd',soft:'#fbf6f7',paper:'#fff'};
 export const invoicePrintCSS=`
 *{box-sizing:border-box}
-body{margin:0;color:${colors.ink};font:13px/1.38 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#fff}
-.sheet{max-width:8.5in;margin:16px auto;padding:30px 36px 38px;background:#fff;border-top:2px solid ${colors.accent}}
-.mast{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding-bottom:18px;border-bottom:1px solid ${colors.rule}}
-.mast-issuer{display:flex;align-items:center;gap:14px}
-.brand{color:${colors.ink};font-size:21px;font-weight:760;letter-spacing:-.5px;line-height:1.2}
-.invoice-mark{display:grid;place-items:center;flex:0 0 auto;width:2in;height:1in;border:1.4px solid ${invoiceMarkRed};border-radius:50%;color:${invoiceMarkRed};font-size:22px;font-weight:800;letter-spacing:-.3px;white-space:nowrap}
-.invoice-mark svg{display:block;width:1.35in;height:auto}
-.issuer-contact{font-size:11px;line-height:1.45;color:${colors.muted};margin-top:8px;overflow-wrap:anywhere}.issuer-contact p{margin:0}
-.mast-title{text-align:right;overflow-wrap:anywhere}.mast-title h1{margin:0;color:${colors.accent};font-size:23px;font-weight:730;line-height:1.15}
-.invoice-number{display:block;color:${colors.ink};font-size:14px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
-.metadata{display:grid;grid-template-columns:1fr minmax(210px,1.1fr);gap:12px;margin:15px 0}
-.meta-card{border:1px solid ${colors.rule};padding:10px 14px;overflow-wrap:anywhere}
-.metadata h2,.payment h2{margin:0 0 6px;color:${colors.accent};font-size:10px;text-transform:uppercase;letter-spacing:1.15px;font-weight:800}
-.buyer strong{font-size:15px;font-weight:700}.buyer-contact{margin:3px 0 0;font-size:11px;line-height:1.35}.metadata dl{margin:0}
-.meta-field{display:grid;grid-template-columns:1fr minmax(0,1fr);gap:8px;margin:2px 0;font-size:11px}
-.meta-field dt{color:${colors.muted}}.meta-field dd{margin:0;text-align:right;font-weight:650;font-variant-numeric:tabular-nums}
-.canceled{border:1px solid ${colors.accent};color:${colors.accent};padding:7px 12px;margin:0 0 10px;font-weight:bold}
-.canceled span{display:block;color:${colors.ink};font-weight:400}
-.items{width:100%;border-collapse:collapse;table-layout:fixed}
-.items col:nth-child(1){width:44%}.items col:nth-child(2){width:16%}.items col:nth-child(3){width:19%}.items col:nth-child(4){width:21%}
-.items th,.items td{padding:6px 8px;border-bottom:1px solid ${colors.rule};overflow-wrap:anywhere;vertical-align:top;text-align:right;font-variant-numeric:tabular-nums}
-.items th{border-top:1px solid #000;border-bottom:1px solid #000;color:#000;font-size:10px;font-weight:760}
-.items th:not(:last-child),.items td:not(:last-child){border-right:1px solid ${colors.rule}}
-.items td:first-child,.items th:first-child{text-align:left}.items .weight-detail-total{font-weight:650;font-size:10px}
-.summary{margin:17px 0 0;display:grid;grid-template-columns:1fr minmax(210px,1.1fr);gap:12px;align-items:start;break-inside:avoid}
-.sum{grid-column:2}.payment{padding:10px 14px;border:1px solid ${colors.rule};overflow-wrap:anywhere}
-.payment p{margin:2px 0;color:${colors.muted};font-size:11px}.payment p.emphasis{margin-top:7px;color:${colors.ink};font-weight:750}
-.total-line{display:flex;justify-content:space-between;gap:10px;padding:5px 10px;border-bottom:1px solid ${colors.rule};font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.weight-sum{border-top:1px solid #000}.grand{margin-top:5px;padding-block:7px;color:#000;font-weight:800;border:1px solid #000}
-.invoice-offerings{margin-top:14px;padding:8px 11px;border:1px solid #b9b9b9;break-inside:avoid;overflow-wrap:anywhere}.invoice-offerings h2{margin:0 0 3px;font-size:10px}.invoice-offerings p{margin:0;font-size:10px}
-.invoice-footer{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:21px;border-top:1px solid ${colors.rule};padding-top:8px;font-size:10px;color:${colors.muted};break-inside:avoid}
-.invoice-thanks{font-weight:700;color:${colors.accent}}
-.tools{max-width:8.5in;margin:12px auto;padding-inline:10px}.tools button{border:1px solid #000;border-radius:5px;padding:9px 15px;color:#000;background:#fff;font:600 14px system-ui;cursor:pointer}
-@media screen and (max-width:550px){.sheet{padding:16px 12px 24px}.mast{gap:10px}.mast-issuer{gap:7px}.brand{font-size:17px}.invoice-mark{width:1.05in;height:.525in;font-size:13px}.invoice-mark svg{width:.72in}.mast-title h1{font-size:19px}.metadata,.summary{grid-template-columns:1fr}.sum{grid-column:1}.items th,.items td{padding-inline:3px;font-size:10px}}
-@page{size:letter;margin:13mm}
-@media print{body{background:#fff}.sheet{max-width:none;margin:0;padding:14px 0 0}.tools{display:none}thead{display:table-header-group}tr,.mast,.metadata,.canceled{break-inside:avoid}.sheet{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+body{margin:0;color:${colors.ink};font:12.5px/1.45 "Inter",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#efe9ea;-webkit-font-smoothing:antialiased}
+.sheet{position:relative;max-width:8.5in;margin:18px auto;padding:0 0 26px;background:${colors.paper};box-shadow:0 12px 40px rgba(60,10,20,.14);border-radius:6px;overflow:hidden}
+.band{height:10px;background:linear-gradient(90deg,${colors.accentDark},${colors.accent} 55%,${colors.gold})}
+.inner{padding:26px 34px 0}
+.mast{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:20px;border-bottom:2px solid ${colors.ink}}
+.mast-issuer{display:flex;align-items:center;gap:16px;min-width:0}
+.brand{color:${colors.ink};font-size:22px;font-weight:800;letter-spacing:-.4px;line-height:1.15;}
+.brand-sub{color:${colors.gold};font-size:9.5px;font-weight:800;letter-spacing:2.2px;text-transform:uppercase;margin-top:3px}
+.invoice-mark{display:grid;place-items:center;flex:0 0 auto;width:1.7in;height:.85in;border:1.6px solid ${invoiceMarkRed};border-radius:50%;color:${invoiceMarkRed};font-size:20px;font-weight:800;white-space:nowrap;box-shadow:0 0 0 4px #fff,0 0 0 5px ${colors.goldSoft}}
+.invoice-mark svg{display:block;width:1.15in;height:auto}
+.issuer-contact{font-size:10.5px;line-height:1.5;color:${colors.muted};margin-top:7px;overflow-wrap:anywhere}.issuer-contact p{margin:0}
+.mast-title{text-align:right;flex:none}
+.mast-title h1{margin:0;color:${colors.accent};font-size:30px;font-weight:800;letter-spacing:3px;line-height:1;text-transform:uppercase}
+.invoice-number{display:block;color:${colors.ink};font-size:15px;font-weight:800;margin-top:8px;font-variant-numeric:tabular-nums}
+.invoice-number small{display:block;color:${colors.muted};font-size:9.5px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase}
+.state-pill{display:inline-block;margin-top:9px;padding:4px 11px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:1px;text-transform:uppercase;border:1.5px solid ${colors.gold};color:#7d6224;background:${colors.goldSoft}}
+.state-pill.paid{border-color:#2d7a4a;color:#1f6b3a;background:#e8f4ec}
+.state-pill.void{border-color:${colors.accent};color:${colors.accent};background:#fbe9ed}
+.metadata{display:grid;grid-template-columns:1.15fr 1fr;gap:14px;margin:20px 0 18px}
+.meta-card{border:1px solid ${colors.rule};border-radius:10px;padding:13px 16px;background:${colors.soft};overflow-wrap:anywhere;position:relative}
+.meta-card::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:0 3px 3px 0;background:${colors.gold}}
+.metadata h2,.payment h2,.terms h2{margin:0 0 7px;color:${colors.accent};font-size:9.5px;text-transform:uppercase;letter-spacing:1.6px;font-weight:800}
+.buyer strong{display:block;font-size:16px;font-weight:800;margin-bottom:2px}
+.buyer-contact{margin:2px 0 0;font-size:11px;line-height:1.4;color:${colors.muted}}
+.metadata dl{margin:0}
+.meta-field{display:grid;grid-template-columns:1fr minmax(0,1fr);gap:8px;padding:3px 0;font-size:11px;border-bottom:1px dashed ${colors.rule}}
+.meta-field:last-child{border-bottom:0}
+.meta-field dt{color:${colors.muted}}.meta-field dd{margin:0;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.meta-field.due dd{color:${colors.accent}}
+.canceled{border:2px solid ${colors.accent};border-radius:10px;color:${colors.accent};padding:10px 14px;margin:0 0 14px;font-weight:800;letter-spacing:1px;text-align:center;background:#fbe9ed}
+.canceled span{display:block;color:${colors.ink};font-weight:500;letter-spacing:0}
+.items{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;border:1px solid ${colors.rule};border-radius:10px;overflow:hidden}
+.items col:nth-child(1){width:6%}.items col:nth-child(2){width:42%}.items col:nth-child(3){width:15%}.items col:nth-child(4){width:17%}.items col:nth-child(5){width:20%}
+.items th,.items td{padding:8px 10px;overflow-wrap:anywhere;vertical-align:top;text-align:right;font-variant-numeric:tabular-nums}
+.items th{background:${colors.ink};color:#fff;font-size:9.5px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase}
+.items td{border-top:1px solid ${colors.rule}}
+.items tbody tr.line:nth-of-type(even) td{background:${colors.soft}}
+.items td:nth-child(2),.items th:nth-child(2){text-align:left}
+.items td:first-child,.items th:first-child{text-align:center;color:${colors.muted}}
+.items td.product{font-weight:700}
+.items tr.credit td{color:${colors.accent};font-style:italic}
+.items tr.weight td{border-top:0;padding-top:0;font-size:10px;color:${colors.muted}}
+.items .weight-detail-total{font-weight:700}
+.counts{display:flex;gap:16px;justify-content:flex-end;margin:7px 2px 0;font-size:10.5px;color:${colors.muted}}
+.counts b{color:${colors.ink}}
+.summary{margin:18px 0 0;display:grid;grid-template-columns:1fr minmax(240px,.95fr);gap:16px;align-items:start;break-inside:avoid}
+.payment,.terms{padding:13px 16px;border:1px solid ${colors.rule};border-radius:10px;overflow-wrap:anywhere}
+.payment p{margin:2px 0;color:${colors.muted};font-size:11px}.payment p.emphasis{margin-top:8px;color:${colors.ink};font-weight:800}
+.terms{margin-top:12px;background:${colors.goldSoft};border-color:#eadcb8}
+.terms p{margin:0;font-size:10.5px;color:#5d4a1c}
+.sum{border:1px solid ${colors.rule};border-radius:10px;overflow:hidden}
+.total-line{display:flex;justify-content:space-between;gap:10px;padding:7px 14px;border-bottom:1px solid ${colors.rule};font-variant-numeric:tabular-nums;font-size:12px}
+.total-line span{color:${colors.muted}}
+.total-line.minus strong{color:${colors.accent}}
+.weight-sum{background:${colors.soft}}
+.grand{border-bottom:0;background:linear-gradient(90deg,${colors.accentDark},${colors.accent});color:#fff;padding:11px 14px;font-size:15px;font-weight:800}
+.grand span{color:#fff}
+.due-box{margin-top:10px;padding:11px 14px;border:2px solid ${colors.gold};border-radius:10px;display:flex;justify-content:space-between;align-items:center;background:${colors.goldSoft}}
+.due-box span{font-size:10px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:#7d6224}
+.due-box strong{font-size:17px;font-variant-numeric:tabular-nums}
+.signatures{display:grid;grid-template-columns:1fr 1fr;gap:34px;margin:34px 0 0;break-inside:avoid}
+.signatures div{border-top:1.4px solid ${colors.ink};padding-top:5px;font-size:10px;color:${colors.muted};text-align:center}
+.invoice-offerings{margin-top:20px;padding:10px 14px;border-radius:10px;background:${colors.soft};border:1px dashed ${colors.rule};break-inside:avoid;overflow-wrap:anywhere}
+.invoice-offerings h2{margin:0 0 4px;font-size:9.5px;letter-spacing:1.4px;text-transform:uppercase;color:${colors.gold}}
+.invoice-offerings p{margin:0;font-size:10.5px}
+.invoice-footer{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:20px 34px 0;border-top:1px solid ${colors.rule};padding-top:10px;font-size:10px;color:${colors.muted};break-inside:avoid}
+.invoice-thanks{font-weight:800;color:${colors.accent};font-size:12px;font-style:italic}
+.distributor{color:${colors.gold};font-weight:700;letter-spacing:.4px}
+.watermark{position:absolute;inset:40% 0 auto;text-align:center;font-size:90px;font-weight:900;color:rgba(155,28,53,.07);transform:rotate(-18deg);pointer-events:none;letter-spacing:8px}
+.tools{max-width:8.5in;margin:14px auto 0;padding-inline:10px;display:flex;gap:8px}
+.tools button{border:0;border-radius:8px;padding:10px 18px;color:#fff;background:${colors.accent};font:700 14px system-ui;cursor:pointer;box-shadow:0 4px 14px rgba(155,28,53,.25)}
+@media screen and (max-width:600px){.inner{padding:18px 14px 0}.mast{flex-direction:column-reverse;gap:14px}.mast-title{text-align:left}.mast-title h1{font-size:24px}.mast-issuer{gap:10px}.brand{font-size:17px}.invoice-mark{width:1.1in;height:.55in}.invoice-mark svg{width:.75in}.metadata,.summary,.signatures{grid-template-columns:1fr}.items th,.items td{padding:6px 4px;font-size:10.5px}.items th{font-size:8px;letter-spacing:.2px}.items col:nth-child(2){width:34%}.items col:nth-child(3){width:16%}.items col:nth-child(4){width:20%}.items col:nth-child(5){width:22%}.items col:nth-child(1){width:8%}.invoice-footer{margin-inline:14px}}
+@page{size:letter;margin:10mm}
+@media print{body{background:#fff}.sheet{max-width:none;margin:0;box-shadow:none;border-radius:0}.tools{display:none}thead{display:table-header-group}tr,.mast,.metadata,.canceled,.summary{break-inside:avoid}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 `;
 
 export function populateInvoiceDocument(doc,invoice,printAction,offerings=invoiceOfferings){
  if(!invoiceNumber(invoice.number))throw new Error('Invoice number unavailable');
- const l=invoiceLabels(invoice);
- doc.documentElement.lang=invoice.lang==='en'?'en':'es';doc.title=invoice.title;
+ const l=invoiceLabels(invoice), en=invoice.lang==='en';
+ const x=(es,enText)=>en?enText:es;
+ doc.documentElement.lang=en?'en':'es';doc.title=invoice.title+' #'+invoiceNumber(invoice.number);
  const el=(tag,cls,...children)=>{const n=doc.createElement(tag);if(cls)n.className=cls;for(const c of children){if(typeof c==='string')n.append(doc.createTextNode(c));else if(c)n.append(c);}return n;};
- const style=el('style','',invoicePrintCSS);doc.head.append(style);
+ const meta=doc.createElement('meta');meta.name='viewport';meta.content='width=device-width,initial-scale=1';doc.head.append(meta);
+ doc.head.append(el('style','',invoicePrintCSS));
  const button=el('button','',l.print);button.type='button';button.addEventListener('click',printAction);
- const field=(label,value)=>el('div','meta-field',el('dt','',label),el('dd','',String(value??'—')));
- const row=(kind,...entries)=>el('tr','',...entries.map(value=>el(kind,'',String(value))));
- const due=invoice.canceled||!invoice.balance.length?null:el('section','payment',el('h2','',l.balance),
+ const field=(label,value,cls='')=>el('div','meta-field '+cls,el('dt','',label),el('dd','',String(value??'—')));
+ const pretty=iso=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(String(iso??'')))return iso||'—';const d=new Date(iso+'T12:00:00Z');return new Intl.DateTimeFormat(en?'en-US':'es-US',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(d);};
+ const termsDays=(/^\d{4}-\d{2}-\d{2}$/.test(String(invoice.date))&&/^\d{4}-\d{2}-\d{2}$/.test(String(invoice.dueDate)))?Math.round((Date.parse(invoice.dueDate)-Date.parse(invoice.date))/864e5):null;
+ const balanceText=(invoice.balance??[]).join(' ');
+ const settled=/pagad|paid|sin saldo|no balance|liquidad|settled/i.test(balanceText);
+ const pill=invoice.canceled?el('span','state-pill void',x('Cancelada','Canceled')):settled?el('span','state-pill paid',x('Pagada','Paid')):el('span','state-pill',x('Pendiente de pago','Payment due'));
+ // Product rows, numbered, with measured-weight details and product credits.
+ const body=el('tbody','');let n=0,units=0;
+ for(const item of invoice.items??[]){
+   n++;const q=Number(String(item.qty).replace(',','.'));if(Number.isFinite(q))units+=q;
+   body.append(el('tr','line',el('td','',String(n)),el('td','product',item.name),el('td','',String(item.qty)),el('td','',String(item.price)),el('td','',String(item.amount))));
+   for(const [i,line] of weightInvoiceDetails(item.measuredWeights,invoice.lang).entries())
+     body.append(el('tr','weight',el('td',''),el('td',i===0?'weight-detail-total':'',line),el('td',''),el('td',''),el('td','')));
+ }
+ for(const item of invoice.credits??[])body.append(el('tr','credit',el('td','','↺'),el('td','',item.name),el('td','',String(item.qty)),el('td','',String(item.price)),el('td','',String(item.amount))));
+ const weight=totalRecordedWeight((invoice.items??[]).map(item=>item.measuredWeights),invoice.lang);
+ const zero=v=>/^\D*0(?:[.,]0+)?\D*$/.test(String(v??''));
+ const lines=[[l.subtotal,invoice.subtotal,''],...(zero(invoice.discount)?[]:[[l.discount,'−'+String(invoice.discount).replace(/^-/,''),'minus']]),...(invoice.creditTotal?[[l.credit,invoice.creditTotal,'minus']]:[])];
+ const due=invoice.canceled||!(invoice.balance??[]).length?null:el('section','payment',el('h2','',l.balance),
    ...invoice.balance.map((line,i)=>el('p',i===invoice.balance.length-1?'emphasis':'',line)));
- const weight=totalRecordedWeight(invoice.items.map(item=>item.measuredWeights),invoice.lang);
- const summary=el('div','summary',due,
-   el('section','sum',weight?el('div','total-line weight-sum',el('span','',weight.label),el('strong','',weight.value)):null,...[[l.subtotal,invoice.subtotal],[l.discount,invoice.discount],...(invoice.creditTotal?[[l.credit,invoice.creditTotal]]:[]),[l.total,invoice.total]].map(([label,value],i)=>
-      el('div',label===l.total?'total-line grand':'total-line',el('span','',label),el('strong','',value)))));
+ const terms=termsDays!=null&&!invoice.canceled?el('section','terms',el('h2','',x('Condiciones de pago','Payment terms')),
+   el('p','',x('Crédito a '+termsDays+' días. Fecha límite de pago: '+pretty(invoice.dueDate)+'. Pagos en efectivo, cheque o Zelle; incluya el número de factura #'+invoiceNumber(invoice.number)+' como referencia.',
+     termsDays+'-day credit. Payment due by '+pretty(invoice.dueDate)+'. Cash, check or Zelle accepted; please reference invoice #'+invoiceNumber(invoice.number)+'.'))):null;
+ const summary=el('div','summary',el('div','',due,terms),
+   el('div','',el('section','sum',weight?el('div','total-line weight-sum',el('span','',weight.label),el('strong','',weight.value)):null,
+      ...lines.map(([label,value,cls])=>el('div','total-line '+cls,el('span','',label),el('strong','',String(value)))),
+      el('div','total-line grand',el('span','',l.total),el('strong','',String(invoice.total)))),
+     !invoice.canceled&&!settled&&(invoice.balance??[]).length?el('div','due-box',el('span','',x('Saldo pendiente','Balance due')),el('strong','',String(invoice.balance[invoice.balance.length-1]).replace(/^[^$\d-]*(?=[$\d-])/,'').trim()||String(invoice.total))):null));
  doc.body.append(el('div','tools',button),el('main','sheet',
-  el('header','mast',el('div','mast-issuer',invoiceMarkNode(doc),el('div','',el('div','brand',invoiceBrand),
-    el('div','issuer-contact',el('p','',invoiceIssuerContact.address),el('p','',(invoice.lang==='en'?'Phone: ':'Tel.: ')+invoiceIssuerContact.phones.join(' · '))))),
-    el('div','mast-title',el('h1','',l.heading),el('span','invoice-number','#'+invoiceNumber(invoice.number)))),
-  el('section','metadata',el('div','meta-card buyer',el('h2','',l.customer),el('strong','',invoice.customer),...invoiceBuyerDetails(invoice).map(line=>el('p','buyer-contact',line))),
-    el('div','meta-card',el('h2','',l.details),el('dl','',field(l.date,invoice.date),invoice.dueDate?field(l.dueDate,invoice.dueDate):null,
+  el('div','band'),
+  invoice.canceled?el('div','watermark',x('CANCELADA','VOID')):null,
+  el('div','inner',
+   el('header','mast',
+    el('div','mast-issuer',invoiceMarkNode(doc),el('div','',el('div','brand',invoiceBrand),el('div','brand-sub',x('Panadería y repostería','Bakery & pastries')),
+      el('div','issuer-contact',el('p','',invoiceIssuerContact.address),el('p','',(en?'Phone: ':'Tel.: ')+invoiceIssuerContact.phones.join(' · '))))),
+    el('div','mast-title',el('h1','',l.heading),el('span','invoice-number',el('small','',l.number),'#'+invoiceNumber(invoice.number)),pill)),
+   el('section','metadata',
+    el('div','meta-card buyer',el('h2','',l.customer),el('strong','',invoice.customer),...invoiceBuyerDetails(invoice).map(line=>el('p','buyer-contact',line))),
+    el('div','meta-card',el('h2','',l.details),el('dl','',field(l.date,pretty(invoice.date)),invoice.dueDate?field(l.dueDate,pretty(invoice.dueDate),'due'):null,
+      termsDays!=null?field(x('Condiciones','Terms'),x('Crédito '+termsDays+' días',termsDays+'-day credit')):null,
       field(l.state,invoice.status),invoice.deliveryMode?field(l.delivery,invoice.deliveryMode):null,field(l.orderReference,'#'+invoice.id)))),
-  invoice.canceled?el('div','canceled',l.canceled,el('span','',l.cancelDetail)):null,
-  el('table','items',el('colgroup','',...Array.from({length:4},()=>el('col'))),el('thead','',row('th',l.description,l.qty,l.price,l.amount)),
-    el('tbody','',...[...invoice.items,...(invoice.credits??[])].flatMap(item=>[
-      row('td',item.name,item.qty,item.price,item.amount),
-      ...weightInvoiceDetails(item.measuredWeights,invoice.lang).map((line,i)=>el('tr','',el('td',i===0?'weight-detail-total':'',line),el('td',''),el('td',''),el('td','')))
-    ]))),
-  summary,offerings.length?el('section','invoice-offerings',el('h2','',offeringsHeading(invoice.lang)),el('p','',offeringsText(offerings))):null,el('footer','invoice-footer',el('span','',invoiceBrand),el('span','invoice-thanks',l.thanks))));
-
+   invoice.canceled?el('div','canceled',l.canceled,el('span','',l.cancelDetail)):null,
+   el('table','items',el('colgroup','',...Array.from({length:5},()=>el('col'))),
+     el('thead','',el('tr','',...['#',l.description,l.qty,l.price,l.amount].map(h=>el('th','',h)))),body),
+   el('div','counts',el('span','',x('Productos: ','Line items: '),el('b','',String(n)))),
+   summary,
+   invoice.canceled?null:el('div','signatures',el('div','',x('Entregado por','Delivered by')),el('div','',x('Recibí conforme · nombre y firma del cliente','Received in good condition · customer name & signature'))),
+   offerings.length?el('section','invoice-offerings',el('h2','',offeringsHeading(invoice.lang)),el('p','',offeringsText(offerings))):null),
+  el('footer','invoice-footer',el('span','',invoiceBrand),el('span','distributor',x('Distribuido por La Constancia','Distributed by La Constancia')),el('span','invoice-thanks',l.thanks))));
 }
 
 export function printInvoice(invoice,runtime=globalThis,offerings=invoiceOfferings){
