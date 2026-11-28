@@ -86,10 +86,10 @@ export async function mountReceivables(ctx, host) {
   const rows = await db.rpc('lc_receivables', {});
   const list = Array.isArray(rows) ? rows : [];
   const sum = key => list.reduce((a, r) => a + Number(r[key] ?? 0), 0);
-  const stats = el('div', {class:'grid'},
+  const stats = el('div', {class:'stats'},
     el('div', {class:'card'}, el('p', {class:'muted'}, t('Total por cobrar','Total receivable')), el('h2', {}, money(lang, sum('saldo')))),
-    el('div', {class:'card'}, el('p', {class:'muted'}, t('Vencido','Overdue')), el('h2', {}, money(lang, sum('vencido')))),
-    el('div', {class:'card'}, el('p', {class:'muted'}, t('Vence esta semana','Due this week')), el('h2', {}, money(lang, sum('vence_semana')))));
+    el('div', {class:'card stat-danger'}, el('p', {class:'muted'}, t('Vencido','Overdue')), el('h2', {}, money(lang, sum('vencido')))),
+    el('div', {class:'card stat-gold'}, el('p', {class:'muted'}, t('Vence esta semana','Due this week')), el('h2', {}, money(lang, sum('vence_semana')))));
   const search = el('input', {type:'search', placeholder:t('Buscar cliente o teléfono','Search customer or phone')});
   const filter = el('select', {},
     el('option', {value:''}, t('Todos con saldo','All with balance')),

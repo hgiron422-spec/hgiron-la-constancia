@@ -74,6 +74,7 @@ function setChrome(){
   $('#locale').setAttribute('aria-label',t2('Cambiar a inglés','Switch to Spanish'));
   $('#logout').textContent=t2('Cerrar sesión','Sign out');
   $('#logout').hidden=!user;
+  if(typeof paintThemeButton==='function')try{paintThemeButton();}catch{}
   nav.setAttribute('aria-label',t2('Módulos','Modules'));
 }
 
@@ -130,6 +131,7 @@ function renderAccount(){
       feedback.hidden=false;feedback.textContent=t2('No se pudo solicitar el enlace. Intenta nuevamente más tarde.','Could not request a link. Try again later.');
     }finally{loginPending=false;recovery.disabled=false;submit.disabled=false;}
   });
+  recovery.className='link-button';
   const form=el('form',{class:'stack'},el('label',{},t2('Correo','Email'),email),el('label',{},t2('Contraseña','Password'),password),feedback,submit,recovery);
   form.addEventListener('submit',async event=>{
     event.preventDefault();if(loginPending)return;loginPending=true;submit.disabled=true;feedback.hidden=true;
@@ -137,7 +139,12 @@ function renderAccount(){
     catch(error){feedback.hidden=false;feedback.textContent=accountErr(error);}
     finally{password.value='';loginPending=false;submit.disabled=false;}
   });
-  message(t2('Bienvenido a La Constancia','Welcome to La Constancia'),t2('Usa la cuenta que te asignó tu administrador.','Use the account provided by your administrator.'),[form]);
+  content.replaceChildren(el('section',{class:'login-card'},
+    el('div',{class:'login-logo','aria-hidden':'true'},'LC'),
+    el('h1',{id:'page-title'},'La Constancia'),
+    el('p',{class:'login-sub'},t2('Operaciones y ventas','Operations and sales')),
+    el('p',{class:'muted'},t2('Entra con la cuenta que te asignó tu administrador.','Sign in with the account provided by your administrator.')),
+    form));
 }
 
 function retryable(error){
@@ -231,14 +238,41 @@ function go(id,options={}){
   notify(null);renderApp();
 }
 
+const mainTabs={
+  admin:['customers','orders','inventory','payments','reports'],
+  vendedor:['customers','orders','payments','cobranza','reports'],
+};
+let closeMoreMenu=null;
+document.addEventListener('click',event=>{if(closeMoreMenu&&!event.target.closest?.('.nav'))closeMoreMenu();});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&closeMoreMenu)closeMoreMenu();});
+addEventListener('resize',()=>closeMoreMenu?.());
+addEventListener('scroll',()=>closeMoreMenu?.(),{passive:true});
 function renderNav(){
   const tabs=roleTabs[profile.roll];
   if(!tabs.includes(section))section=tabs[0];
-  nav.replaceChildren(...tabs.map(id=>{
-    const button=el('button',{type:'button','aria-current':id===section?'page':null},translate(labels[id]));
-    button.addEventListener('click',()=>{if(section!==id||Object.keys(sectionOptions).length)go(id);});
+  const navButton=(id,extra={})=>{
+    const button=el('button',{type:'button','aria-current':id===section?'page':null,...extra},translate(labels[id]));
+    button.addEventListener('click',()=>{closeMoreMenu?.();if(section!==id||Object.keys(sectionOptions).length)go(id);});
     return button;
-  }));nav.hidden=false;
+  };
+  const primary=tabs.length>6&&mainTabs[profile.roll]?mainTabs[profile.roll].filter(id=>tabs.includes(id)):tabs;
+  const rest=tabs.filter(id=>!primary.includes(id));
+  const items=primary.map(id=>navButton(id));
+  closeMoreMenu=null;
+  if(rest.length){
+    const inMore=rest.includes(section);
+    const more=el('button',{type:'button',class:'nav-more','aria-haspopup':'true','aria-expanded':'false','aria-current':inMore?'page':null},
+      (inMore?translate(labels[section])+' · ':'')+t2('Más ▾','More ▾'));
+    const menu=el('div',{class:'nav-menu',role:'menu',hidden:true},...rest.map(id=>navButton(id,{role:'menuitem'})));
+    closeMoreMenu=()=>{menu.hidden=true;more.setAttribute('aria-expanded','false');};
+    more.addEventListener('click',event=>{
+      event.stopPropagation();
+      const open=menu.hidden;menu.hidden=!open;more.setAttribute('aria-expanded',String(open));
+      if(open){const r=more.getBoundingClientRect();menu.style.top=(r.bottom+6)+'px';menu.style.left=Math.max(8,Math.min(r.left,innerWidth-menu.offsetWidth-8))+'px';}
+    });
+    items.push(more,menu);
+  }
+  nav.replaceChildren(...items);nav.hidden=false;
 }
 
 async function renderApp(){
@@ -304,6 +338,20 @@ $('#locale').addEventListener('click',()=>{
   if(profile&&isOnline()){notify(null);renderApp();}else if(profile){setChrome();renderNav();updateConnection();}else renderAccount();
 });
 $('#logout').addEventListener('click',()=>signOut());
+function paintThemeButton(){
+  const dark=document.documentElement.dataset.theme!=='light';
+  const b=$('#theme');b.textContent=dark?'☀':'☾';
+  b.setAttribute('aria-label',dark?t2('Cambiar a modo claro','Switch to light mode'):t2('Cambiar a modo oscuro','Switch to dark mode'));
+  b.title=b.getAttribute('aria-label');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content',dark?'#0f0b0d':'#f7f3f4');
+}
+$('#theme').addEventListener('click',()=>{
+  const next=document.documentElement.dataset.theme==='light'?'dark':'light';
+  document.documentElement.dataset.theme=next;
+  try{localStorage.setItem('lc.theme',next);}catch{}
+  paintThemeButton();
+});
+paintThemeButton();
 window.addEventListener('online',()=>{updateConnection();if(enableQueue)syncPending();});
 window.addEventListener('offline',updateConnection);
 window.addEventListener('lc-outbox-changed',updateConnection);

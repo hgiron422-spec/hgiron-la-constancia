@@ -193,7 +193,7 @@ function visitEditor(ctx, customer) {
 
 export async function mountCustomers(section,ctx,host) {
   const {db,el,t2:t}=ctx;
-  const clientsPromise=db.list('Clientes',{select:'id,Nombre_cliente,Telefono_cliente,Direccion_cliente,Dia_visita,Vendedor_id,'+customerNumberSelection,order:'Nombre_cliente.asc,id.asc',limit:1000});
+  const clientsPromise=db.list('Clientes',{select:'id,Nombre_cliente,Telefono_cliente,Direccion_cliente,Dia_visita,Vendedor_id,tipo_pago,'+customerNumberSelection,order:'Nombre_cliente.asc,id.asc',limit:1000});
   const routesPromise=db.list('lc_routes',{select:'customer_id,vendor_id,weekday,latitude,longitude',limit:1000});
   const isAdmin = ctx.role==='admin';
   const staffPromise=isAdmin?db.rpc('lc_list_staff',{p_role:'vendedor'}):Promise.resolve([]);
@@ -202,7 +202,11 @@ export async function mountCustomers(section,ctx,host) {
     if(['42P01','PGRST205'].includes(error?.code))return {routes:[],byCustomer:new Map(),unavailable:false};
     return {routes:[],byCustomer:new Map(),unavailable:true};
   });
-  const [customers,routes,staffResult,visits,named]=await Promise.all([clientsPromise,routesPromise,staffPromise,visitsPromise,namedPromise]);
+  const balancesPromise=['admin','vendedor'].includes(ctx.role)?db.rpc('lc_receivables',{}).catch(()=>[]):Promise.resolve([]);
+  const [customers,routes,staffResult,visits,named,balances]=await Promise.all([clientsPromise,routesPromise,staffPromise,visitsPromise,namedPromise,balancesPromise]);
+  const balanceBy=new Map((Array.isArray(balances)?balances:[]).map(b=>[String(b.customer_id),b]));
+  const usd=new Intl.NumberFormat(ctx.lang==='en'?'en-US':'es-US',{style:'currency',currency:'USD'});
+  const canSell=['admin','vendedor'].includes(ctx.role);
   const staff=(staffResult||[]).filter(person=>person.role==='vendedor');
   const routesByCustomer=new Map((routes||[]).map(route=>[String(route.customer_id),route]));
   const lookup=new Map((customers||[]).map(customer=>[String(customer.id),customer]));
@@ -248,22 +252,35 @@ export async function mountCustomers(section,ctx,host) {
       const edit=el('button',{type:'button'},t('Editar','Edit'));
       const assign=el('button',{type:'button',class:'primary'},t('Asignar vendedor','Assign salesperson'));
       assign.addEventListener('click',()=>customerEditor(ctx,customer,route,staff,ctx.refresh,true));
-      const directions=el('button',{type:'button'},t('Cómo llegar','Directions'));
+      const directions=el('button',{type:'button'},t('Mapa','Map'));
       const visit=el('button',{type:'button',class:'primary'},t('Registrar visita','Log visit'));
       edit.addEventListener('click',()=>customerEditor(ctx,customer,route,staff,ctx.refresh,false,namedRoute));
       directions.addEventListener('click',()=>openMaps(customer,route,t));
       visit.addEventListener('click',()=>visitEditor(ctx,customer));
       const vendorId=namedRoute?namedRoute.vendor_id:customer.Vendedor_id;
-      const stop=savedStop(customer);
-      return el('article',{class:'card'},
-        el('span',{class:'pill'},formatDay(normalizeWeekday(route,customer),ctx.lang)),
+      const stop=named.stopByCustomer?.get(customerNumber(customer));
+      const bal=balanceBy.get(String(customer.id));
+      const credit=(customer.tipo_pago??'credito')==='credito';
+      const phone=String(customer.Telefono_cliente??'').replace(/[^\d+]/g,'');
+      const call=phone.length>=7&&el('a',{href:'tel:'+phone},t('Llamar','Call'));
+      const order=canSell&&section==='customers'&&el('button',{type:'button',class:'soft-primary'},t('Nuevo pedido','New order'));
+      if(order)order.addEventListener('click',()=>ctx.go('orders'));
+      if(section==='visits'){visit.className='soft-primary';}
+      const routeBits=[namedRoute&&t('Ruta ','Route ')+namedRoute.name,stop!=null&&t('Parada ','Stop ')+stop].filter(Boolean).join(' · ');
+      const sellerName=isAdmin&&(vendorId==null?t('Sin vendedor asignado','No salesperson assigned'):(staff.find(person=>String(person.id)===String(vendorId))?.label??t('Vendedor #','Salesperson #')+vendorId));
+      const balanceView=!bal?el('span',{class:'muted'},t('Saldo: sin deuda','Balance: none')):
+        Number(bal.vencido)>0?el('span',{class:'overdue'},t('Vencido ','Overdue ')+usd.format(Number(bal.vencido))+' · '+t('Saldo ','Balance ')+usd.format(Number(bal.saldo))):
+        el('span',{class:'owes'},t('Saldo pendiente ','Balance due ')+usd.format(Number(bal.saldo)));
+      return el('article',{class:'card customer-card'},
+        el('div',{class:'card-top'},el('span',{class:'chip-gold'},formatDay(normalizeWeekday(route,customer),ctx.lang)),customerNumber(customer)&&el('span',{class:'number'},customerNumberLabel(customer,t))),
         el('h3',{},nameOf(customer)),
-        customerNumber(customer)&&el('span',{class:'pill'},customerNumberLabel(customer,t)),
-        selectedRouteId&&el('p',{class:'muted'},stop!=null?t('Parada ','Stop ')+stop:t('Sin posición en la ruta','Unsequenced in this route')),
-        namedRoute&&el('p',{},t('Ruta: ','Route: ')+namedRoute.name),
-        customer.Direccion_cliente&&el('p',{},customer.Direccion_cliente),customer.Telefono_cliente&&el('p',{},customer.Telefono_cliente),
-        isAdmin&&el('p',{class:'muted'},vendorId==null?t('Sin vendedor asignado','No salesperson assigned'):(staff.find(person=>String(person.id)===String(vendorId))?.label??t('Vendedor #','Salesperson #')+vendorId)),
-        el('div',{class:'actions'},(customer.Direccion_cliente||validPosition(route?.latitude,route?.longitude))&&directions,isAdmin&&!named.unavailable&&section==='customers'&&edit,isAdmin&&!named.unavailable&&section==='customers'&&!namedRoute&&vendorId==null&&assign,section==='visits'&&visit));
+        routeBits&&el('p',{class:'meta'},routeBits),
+        selectedRouteId&&stop==null&&el('p',{class:'meta'},t('Sin posición en la ruta','Unsequenced in this route')),
+        customer.Direccion_cliente&&el('p',{class:'meta'},customer.Direccion_cliente),
+        customer.Telefono_cliente&&el('p',{class:'meta'},customer.Telefono_cliente),
+        sellerName&&el('p',{class:'meta'},sellerName),
+        el('div',{class:'card-pay'},el('span',{},credit?t('Crédito a 30 días','30-day credit'):t('Contado','Cash')),balanceView),
+        el('div',{class:'card-actions'},call,(customer.Direccion_cliente||validPosition(route?.latitude,route?.longitude))&&directions,order,isAdmin&&!named.unavailable&&section==='customers'&&edit,isAdmin&&!named.unavailable&&section==='customers'&&!namedRoute&&vendorId==null&&assign,section==='visits'&&visit));
     }));
     if (!clients.length) list.append(el('p',{class:'muted'},t('No hay clientes que coincidan.','No matching customers.')));
   }
