@@ -161,8 +161,8 @@ export function closeForm(ctx, day, {sellerId = null, onDone}) {
   const alert = el('p', {role:'alert', class:'notice error', hidden:true});
   const submit = el('button', {type:'submit', class:'primary'}, t('Cerrar el día del camión','Close the truck day'));
   const form = el('form', {class:'close-form'},
-    el('p', {class:'muted'}, t('Cuenta lo que regresa en el camión. La app compara: salió − vendido − regresó. Si algo no cuadra, queda marcado para la oficina.',
-      'Count what comes back on the truck. The app compares: loaded − sold − returned. Anything that does not balance is flagged for the office.')),
+    el('p', {class:'muted'}, t('Cuenta lo que regresa en el camión. La app compara: salió − vendido − regresó. Si algo no cuadra, queda marcado para la oficina. Lo que regresa vuelve al inventario de bodega.',
+      'Count what comes back on the truck. The app compares: loaded − sold − returned. Anything that does not balance is flagged for the office. Returned product goes back to warehouse stock.')),
     ...rows.map(r => r.row), notes, alert, submit);
   form.addEventListener('submit', async e => {
     e.preventDefault(); alert.hidden = true;

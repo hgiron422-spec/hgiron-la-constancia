@@ -2,7 +2,7 @@
 // y el administrador arma el plan semanal de visitas (lunes a viernes).
 import {fmt, todayNY, renderDay, truckView} from './midia.js';
 
-function loadEditor(ctx, day, products, sellerId, onSaved) {
+function loadEditor(ctx, day, products, sellerId, onSaved, stock = null) {
   const {el, t2:t, db} = ctx, f = fmt(ctx);
   if (day.truck_close) return el('p', {class:'notice'}, t('Este día ya se cerró; la carga no se puede cambiar.','This day is closed; the load cannot change.'));
   const byId = new Map((day.truck ?? []).map(l => [String(l.product_id), l]));
@@ -11,7 +11,11 @@ function loadEditor(ctx, day, products, sellerId, onSaved) {
     const cur = byId.get(String(p.id));
     const input = el('input', {type:'number', min:'0', step:'0.001', inputmode:'decimal', value: cur ? String(Number(cur.loaded)) : '', placeholder:'0', 'aria-label':t('Cantidad de ','Quantity of ') + p.name});
     const sold = cur ? Number(cur.sold) : 0;
-    const row = el('div', {class:'load-row'}, el('div', {}, el('strong', {}, p.name), sold ? el('span', {class:'muted'}, t('Ya vendido: ','Already sold: ') + f.qty(sold)) : null), input);
+    const tracked = stock && Object.prototype.hasOwnProperty.call(stock, String(p.id));
+    const inStock = tracked ? Number(stock[String(p.id)] ?? 0) + (cur ? Number(cur.loaded) : 0) : null;
+    const stockNote = tracked ? el('span', {class: inStock > 0 ? 'muted' : 'diff-bad'}, '🏬 ' + t('Disponible en bodega: ','Available in warehouse: ') + f.qty(inStock)) : null;
+    if (tracked) input.max = String(inStock);
+    const row = el('div', {class:'load-row'}, el('div', {}, el('strong', {}, p.name), stockNote, sold ? el('span', {class:'muted'}, t('Ya vendido: ','Already sold: ') + f.qty(sold)) : null), input);
     return {p, input, row, sold};
   });
   search.addEventListener('input', () => { const q = search.value.trim().toLowerCase(); rows.forEach(r => { r.row.hidden = q && !r.p.name.toLowerCase().includes(q); }); });
@@ -21,8 +25,8 @@ function loadEditor(ctx, day, products, sellerId, onSaved) {
   const alert = el('p', {role:'alert', class:'notice error', hidden:true});
   const save = el('button', {type:'submit', class:'primary'}, t('Guardar carga del camión','Save truck load'));
   const form = el('form', {class:'load-form'},
-    el('p', {class:'muted'}, t('Escribe cuánto lleva de cada producto. Deja vacío lo que no lleva. Puedes corregir durante el día (no puede quedar menos de lo ya vendido).',
-      'Enter how much of each product goes on the truck. Leave blank what is not carried. You can correct it during the day (never below what was already sold).')),
+    el('p', {class:'muted'}, t('Escribe cuánto lleva de cada producto. Deja vacío lo que no lleva. Puedes corregir durante el día (no puede quedar menos de lo ya vendido). Los productos con inventario en bodega se descuentan de bodega al guardar, y lo que regresa al cerrar el día vuelve a bodega.',
+      'Enter how much of each product goes on the truck. Leave blank what is not carried. You can correct it during the day (never below what was already sold). Products tracked in the warehouse are deducted when you save, and what comes back at close returns to the warehouse.')),
     search, el('div', {class:'load-list'}, ...rows.map(r => r.row)), total, alert, save);
   form.addEventListener('submit', async e => {
     e.preventDefault(); alert.hidden = true; save.disabled = true;
@@ -32,7 +36,8 @@ function loadEditor(ctx, day, products, sellerId, onSaved) {
       ctx.notify(t('Carga guardada.','Load saved.')); onSaved();
     } catch (error) {
       alert.hidden = false;
-      alert.textContent = error?.code === 'P0032' ? t('No puede quedar menos de lo que ya se vendió. Revisa los productos marcados con "Ya vendido".','The load cannot be below what was already sold. Check products marked "Already sold".')
+      alert.textContent = error?.code === 'P0033' ? t('No hay suficiente en bodega (producto vigente). Disponible → ','Not enough in the warehouse (unexpired stock). Available → ') + (error.details || '')
+        : error?.code === 'P0032' ? t('No puede quedar menos de lo que ya se vendió. Revisa los productos marcados con "Ya vendido".','The load cannot be below what was already sold. Check products marked "Already sold".')
         : error?.code === 'P0031' ? t('Este día ya se cerró.','This day is already closed.') : t('No se pudo guardar. Revisa las cantidades y la conexión.','Could not save. Check quantities and your connection.');
     } finally { save.disabled = false; }
   });
@@ -83,7 +88,7 @@ export async function mountTrucks(ctx, host) {
 
   async function openSeller(s) {
     detail.replaceChildren(el('p', {class:'muted'}, t('Cargando…','Loading…')));
-    const day = await db.rpc('lc_my_day', {p_day: dayInput.value, p_seller_id: Number(s.seller.id)});
+    const [day, stock] = await Promise.all([db.rpc('lc_my_day', {p_day: dayInput.value, p_seller_id: Number(s.seller.id)}), db.rpc('lc_warehouse_stock', {}).catch(() => null)]);
     const wrap = el('div', {class:'seller-detail'});
     const back = el('button', {type:'button', class:'no-print'}, '← ' + t('Todos los vendedores','All salespeople'));
     back.addEventListener('click', () => { detail.replaceChildren(); overview.scrollIntoView({behavior:'smooth'}); });
@@ -91,7 +96,7 @@ export async function mountTrucks(ctx, host) {
     if (products.length) wrap.append(el('section', {class:'panel day-section'},
       el('header', {class:'section-head'}, el('span', {class:'section-icon', 'aria-hidden':'true'}, '📦'),
         el('div', {}, el('h2', {}, t('Cargar el camión de ','Load the truck of ') + s.seller.name), el('p', {class:'muted'}, f.longDate(day.day)))),
-      loadEditor(ctx, day, products, s.seller.id, () => openSeller(s).then(load))));
+      loadEditor(ctx, day, products, s.seller.id, () => openSeller(s).then(load), stock)));
     renderDay(ctx, wrap, day, {readOnly:true, sellerId:Number(s.seller.id), onChange:() => openSeller(s).then(load)});
     detail.replaceChildren(wrap);
     wrap.scrollIntoView({behavior:'smooth'});
