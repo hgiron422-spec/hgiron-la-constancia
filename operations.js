@@ -351,6 +351,8 @@ async function orders(ctx,host,u) {
         create.hidden=false;await ctx.refresh();
       }catch(error){
         if(error.code==='P0014')throw new Error(t('Cambió un precio. No se creó ninguna factura. Actualiza los precios y vuelve a revisar antes de finalizar.','A price changed. No invoice was created. Refresh prices and review before finalizing.'));
+        if(error.code==='P0020')throw new Error(t('El cliente tiene facturas vencidas. No se creó la factura: cobra lo vencido o pide al administrador que haga la venta.','The customer has overdue invoices. No invoice was created: collect the overdue balance or ask the administrator to make the sale.'));
+        if(error.code==='P0021')throw new Error(t('El pedido pasa el límite de crédito del cliente. No se creó la factura.','The order exceeds the customer\'s credit limit. No invoice was created.'));
         if(error.code==='40001')throw new Error(t('El borrador cambió. Vuelve a abrir Pedidos para revisar la última versión.','The draft changed. Reopen Orders to review the latest version.'));
         if(!error.status||error.status>=500||[408,429].includes(error.status)){
           finalizeUnconfirmed=true;change.disabled=requote.disabled=discard.disabled=true;
@@ -359,9 +361,15 @@ async function orders(ctx,host,u) {
         throw error;
       }finally{busyDraft=false;}
     },{refresh:false});
+    const creditLine=el('p',{class:'muted'});
+    import('./receivables.js').then(m=>m.creditSummary(ctx,draft.customer_id)).then(info=>{
+      if(!info)return;creditLine.textContent=info.text;
+      if(info.warning){creditLine.className='notice error';creditLine.textContent=info.text+' — '+info.warning;}
+    }).catch(()=>{});
     reviewBox.replaceChildren(panel(t('Revisar borrador guardado','Review saved draft'),
       el('p',{},t('Todavía no es un pedido ni una factura. Puedes editarlo antes de finalizar.','This is not an order or invoice yet. You can edit it before finalizing.')),
       el('p',{},t('Cliente: ','Customer: ')+(customers.find(c=>customerNumber(c)===String(draft.customer_id))?.Nombre_cliente??'#'+draft.customer_id)+' · '+deliveryModeLabel(draft.mode,t)),
+      creditLine,
       ...(draft.notes?[el('p',{},t('Nota: ','Note: ')+draft.notes)]:[]),
       table([t('Producto','Product'),t('Cantidad','Quantity'),t('Precio unitario','Unit price'),t('Importe','Amount')],linesView),
       ...(weightTotal?[el('p',{},weightTotal.label+': '+weightTotal.value)]:[]),

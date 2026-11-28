@@ -16,13 +16,14 @@ const labels = {
   resultados: ['Resultados','Income statement','Consulta ventas, costos y gastos operativos por período.','Review sales, costs, and operating expenses by period.'],
   empleados: ['Empleados','Employee payments','Registra pagos ya realizados al personal.','Record payments already made to staff.'],
   compras: ['Compras','Purchases','Registra compras con entrada de productos por lote.','Record purchases and receive product batches.'],
+  cobranza: ['Cuentas por cobrar','Receivables','Saldos, facturas vencidas y estados de cuenta de tus clientes.','Balances, overdue invoices and customer statements.'],
   facturas: ['Facturas','Invoices','Consulta facturas y registra pagos ya recibidos.','View invoices and record payments already received.'],
   equipo: ['Equipo','Staff','Organiza el acceso y los roles de tu equipo.','Manage team access and roles.'],
 };
 const roleTabs={
   admin:Object.keys(labels),
-  secretaria:['facturas'],
-  vendedor:['customers','salesRoutes','visits','orders','payments','reports'],
+  secretaria:['facturas','cobranza'],
+  vendedor:['customers','salesRoutes','visits','orders','payments','cobranza','reports'],
   bodega:['inventory','orders','deliveries'],
   produccion:['inventory'],
   chofer:['deliveries'],
@@ -254,6 +255,7 @@ async function renderApp(){
   try{
     if(section==='customers'||section==='visits') await mountCustomers(section,ctx,body);
     else if(section==='salesRoutes') await (await import('./sales-routes.js')).mountSalesRoutes(ctx,body);
+    else if(section==='cobranza') await (await import('./receivables.js')).mountReceivables(ctx,body);
     else if(section==='facturas') await (await import('./secretary.js')).mountSecretary(ctx,body);
     else if(section==='equipo') await (await import('./staff.js')).mountStaff(ctx,body);
     else await mountOperations(section,ctx,body);
