@@ -91,6 +91,7 @@ function ui(ctx) {
     return out;
   };
   const panel = (heading,...children) => el('section',{class:'ops-panel'},el('h2',{},heading),...children);
+  const fold = (heading,note,...children) => el('details',{class:'ops-panel fold'},el('summary',{},el('span',{},heading),note?el('span',{class:'fold-note'},note):null),...children);
   const orderLabel = row => '#'+row.id+' · '+cash(total(row));
   const choice = rows=>rows.map(r=>[r.id,r.name]);
   const status = value => ({
@@ -100,7 +101,7 @@ function ui(ctx) {
     cancelled:t('Cancelado','Cancelled'), verified:t('Verificado','Verified'), receive:t('Recepción','Receipt'), transfer:t('Traslado','Transfer'), dispatch:t('Entrega','Delivery'), created:t('Creado','Created'),
     cash:t('Efectivo','Cash'),check:t('Cheque','Check'),zelle:'Zelle',
   })[value] ?? value ?? '—';
-  return {t, field,node,pick,table,run,button,form,panel,cash,choice,status,orderLabel};
+  return {t, field,node,pick,table,run,button,form,panel,fold,cash,choice,status,orderLabel};
 }
 const total = row => row.total ?? row.net_total ?? (Number(row.subtotal ?? row.gross_total)||0)-(Number(row.discount_amount ?? row.discount)||0);
 function remainingPaymentForm(ctx,u,row,state){
@@ -218,6 +219,7 @@ function searchableProduct(ctx,u,products){
 async function orders(ctx,host,u) {
   const {db,el,role}=ctx;
   const {t,field,node,pick,table,panel,form,button,cash,status,choice,orderLabel}=u;
+  const fold=u.fold;
   const selling=role==='admin'||role==='vendedor';
   const [customers,products,prices,rows,discounts,returns,ownerCanEdit]=await Promise.all([
     db.list(customerTable,{select:customerColumns+(selling?',Telefono_cliente':''),order:'Nombre_cliente.asc',limit:'500'}),
@@ -518,8 +520,10 @@ async function orders(ctx,host,u) {
   ],{placeholder:t('Todos','All')});
   const orderResults=el('div',{});
   const orderEditor=ownerCanEdit?makeOrderEditor(ctx,u,products):null;
+  let showCount=8;
   function renderRecentOrders(){
-    const visible=role==='admin'?rows.filter(row=>paymentFilter(stateFor(row),paymentSelect.value)):rows;
+    const all=role==='admin'?rows.filter(row=>paymentFilter(stateFor(row),paymentSelect.value)):rows;
+    const visible=all.slice(0,showCount);
     // Compact cards: number, customer and total up top; status chips; actions in one row.
     orderResults.replaceChildren(visible.length?el('div',{class:'order-list'},...visible.map(r=>{
       const actions=[
@@ -536,19 +540,26 @@ async function orders(ctx,host,u) {
           el('div',{class:'order-id'},el('strong',{},customerName(customers,r.customer_id)),
             el('span',{class:'muted'},'#'+r.id+(inv?' · '+t('Factura ','Invoice ')+inv:''))),
           el('strong',{class:'order-total'},cash(total(r)))),
-        el('div',{class:'order-tags'},el('span',{class:'tag'},status(r.status)),r.delivery_mode&&el('span',{class:'tag'},deliveryModeLabel(r.delivery_mode,t)),
+        el('div',{class:'order-tags'},el('span',{class:'muted'},status(r.status)+(r.delivery_mode?' · '+deliveryModeLabel(r.delivery_mode,t):'')),
           role==='admin'&&el('div',{class:'order-pay'},paymentCell(r))),
         actions.length&&el('div',{class:'order-actions'},...actions));
     })):el('p',{class:'ops-empty'},t('No hay pedidos con ese filtro.','No orders match this filter.')));
+    if(all.length>visible.length){
+      const more=el('button',{type:'button',class:'order-more'},t('Ver más pedidos','Show more orders')+' ('+(all.length-visible.length)+')');
+      more.addEventListener('click',()=>{showCount+=8;renderRecentOrders();});
+      orderResults.append(more);
+    }
   }
-  paymentSelect.addEventListener('change',renderRecentOrders);
+  paymentSelect.addEventListener('change',()=>{showCount=8;renderRecentOrders();});
   renderRecentOrders();
-  host.append(...(selling?[panel(t('Nuevo pedido','New order'),create,reviewBox)]:[]),
+  const newOrder=selling?fold('＋ '+t('Nuevo pedido','New order'),'',create,reviewBox):null;
+  if(newOrder&&role==='vendedor')newOrder.open=true;
+  host.append(...(newOrder?[newOrder]:[]),
     ...(orderEditor?[orderEditor.host]:[]),
     panel(t('Pedidos recientes','Recent orders'),
       ...(role==='admin'?[el('div',{class:'ops-payment-filter'},field(t('Filtrar por estado de pago','Filter by payment status'),paymentSelect))]:[]),orderResults),
-    ...(selling?[panel(t('Descuentos','Discounts'),discountForm,table([t('Pedido','Order'),t('Monto','Amount'),t('Motivo','Reason'),t('Estado','Status'),t('Acción','Action')],review)),
-    panel(t('Devoluciones y créditos','Returns and credits'),...(role==='admin'?[returnForm]:[]),table([t('Pedido','Order'),t('Producto','Product'),t('Cantidad','Quantity'),t('Resolución','Resolution'),t('Crédito','Credit')],returns.map(r=>['#'+r.order_id,productName(products,r.product_id),r.quantity,returnLabel(r.resolution),cash(r.credit_amount??r.credit??0)])))]:[]));
+    ...(selling?[fold(t('Descuentos','Discounts'),discounts.filter(d=>d.status==='pending').length?discounts.filter(d=>d.status==='pending').length+t(' por aprobar',' pending'):'',discountForm,table([t('Pedido','Order'),t('Monto','Amount'),t('Motivo','Reason'),t('Estado','Status'),t('Acción','Action')],review)),
+    fold(t('Devoluciones y créditos','Returns and credits'),returns.length?String(returns.length):'',...(role==='admin'?[returnForm]:[]),table([t('Pedido','Order'),t('Producto','Product'),t('Cantidad','Quantity'),t('Resolución','Resolution'),t('Crédito','Credit')],returns.map(r=>['#'+r.order_id,productName(products,r.product_id),r.quantity,returnLabel(r.resolution),cash(r.credit_amount??r.credit??0)])))]:[]));
 
 }
 
