@@ -5,6 +5,8 @@ import { mountOperations } from './operations.js';
 import { makeQueue } from './offline.js';
 
 const labels = {
+  midia: ['Mi día','My day','Tu ruta de hoy, tu camión, tus ventas y el cierre, todo en un lugar.','Your route, truck, sales and close for today, all in one place.'],
+  camiones: ['Camiones y día','Trucks & day','Carga los camiones, mira el día de cada vendedor y arma las rutas de la semana.','Load trucks, follow each salesperson’s day and plan the weekly routes.'],
   customers: ['Clientes y rutas','Customers and routes','Registra tus clientes y organiza sus días de visita.','Create customers and organize their visit days.'],
   salesRoutes: ['Rutas de venta','Sales routes','Agrupa clientes en rutas y asigna cada ruta a un vendedor.','Group customers in routes and assign each route to a salesperson.'],
   visits: ['Visitas','Visits','Registra el resultado de cada visita a tus clientes.','Log the outcome of each customer visit.'],
@@ -21,10 +23,10 @@ const labels = {
   equipo: ['Equipo','Staff','Organiza el acceso y los roles de tu equipo.','Manage team access and roles.'],
 };
 const roleTabs={
-  admin:Object.keys(labels),
-  secretaria:['facturas','cobranza'],
-  vendedor:['customers','salesRoutes','visits','orders','payments','cobranza','reports'],
-  bodega:['inventory','orders','deliveries'],
+  admin:Object.keys(labels).filter(id=>id!=='midia'),
+  secretaria:['camiones','facturas','cobranza'],
+  vendedor:['midia','customers','salesRoutes','visits','orders','payments','cobranza','reports'],
+  bodega:['camiones','inventory','orders','deliveries'],
   produccion:['inventory'],
   chofer:['deliveries'],
 };
@@ -239,8 +241,8 @@ function go(id,options={}){
 }
 
 const mainTabs={
-  admin:['customers','orders','inventory','payments','reports'],
-  vendedor:['customers','orders','payments','cobranza','reports'],
+  admin:['camiones','customers','orders','payments','reports'],
+  vendedor:['midia','customers','orders','payments','cobranza'],
 };
 let closeMoreMenu=null;
 document.addEventListener('click',event=>{if(closeMoreMenu&&!event.target.closest?.('.nav'))closeMoreMenu();});
@@ -289,6 +291,8 @@ async function renderApp(){
   try{
     if(section==='customers'||section==='visits') await mountCustomers(section,ctx,body);
     else if(section==='salesRoutes') await (await import('./sales-routes.js')).mountSalesRoutes(ctx,body);
+    else if(section==='midia') await (await import('./midia.js')).mountMyDay(ctx,body);
+    else if(section==='camiones') await (await import('./camiones.js')).mountTrucks(ctx,body);
     else if(section==='cobranza') await (await import('./receivables.js')).mountReceivables(ctx,body);
     else if(section==='facturas') await (await import('./secretary.js')).mountSecretary(ctx,body);
     else if(section==='equipo') await (await import('./staff.js')).mountStaff(ctx,body);

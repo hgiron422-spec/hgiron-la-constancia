@@ -45,6 +45,7 @@ export function createClient(config, { request = fetch.bind(globalThis), storage
       const error = new Error(data?.message || data?.msg || data?.error_description || ('HTTP ' + response.status));
       error.status = response.status;
       error.code = data?.error_code || data?.code;
+      error.details = data?.details || '';
       throw error;
     }
     return data;

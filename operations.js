@@ -354,6 +354,8 @@ async function orders(ctx,host,u) {
         create.hidden=false;await ctx.refresh();
       }catch(error){
         if(error.code==='P0014')throw new Error(t('Cambió un precio. No se creó ninguna factura. Actualiza los precios y vuelve a revisar antes de finalizar.','A price changed. No invoice was created. Refresh prices and review before finalizing.'));
+        if(error.code==='P0030')throw new Error(t('No alcanza el producto en tu camión: ','Not enough product on your truck: ')+(error.details||'')+t('. No se creó la factura. Pide a la oficina más carga o elige "Enviar a bodega".','. No invoice was created. Ask the office for more stock or choose "Send to warehouse".'));
+        if(error.code==='P0031')throw new Error(t('Tu día del camión ya está cerrado. No se creó la factura.','Your truck day is already closed. No invoice was created.'));
         if(error.code==='P0020')throw new Error(t('El cliente tiene facturas vencidas. No se creó la factura: cobra lo vencido o pide al administrador que haga la venta.','The customer has overdue invoices. No invoice was created: collect the overdue balance or ask the administrator to make the sale.'));
         if(error.code==='P0021')throw new Error(t('El pedido pasa el límite de crédito del cliente. No se creó la factura.','The order exceeds the customer\'s credit limit. No invoice was created.'));
         if(error.code==='40001')throw new Error(t('El borrador cambió. Vuelve a abrir Pedidos para revisar la última versión.','The draft changed. Reopen Orders to review the latest version.'));
