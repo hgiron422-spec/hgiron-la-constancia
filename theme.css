@@ -483,3 +483,8 @@ dialog.qty-sheet[open]{display:grid}
 .sheet-remove{min-height:40px;background:transparent;color:var(--danger);border-color:transparent;font-size:.85rem}
 .cat-card .cat-art{justify-self:stretch;width:auto}.cat-tools input{min-width:0}
 .cat-card{justify-content:stretch;grid-template-columns:minmax(0,1fr);padding:0 0 .7rem}
+
+/* Botón Entregado */
+.ops-panel .deliver-btn,.stop-actions .deliver-btn,.deliver-btn{background:var(--ok-soft);border:2px solid var(--ok);color:var(--ok);font-weight:800}
+.ops-panel .deliver-btn:hover,.stop-actions .deliver-btn:hover{background:var(--ok);color:#fff}
+.order-card.delivered{border-color:color-mix(in srgb,var(--ok) 45%,transparent)}

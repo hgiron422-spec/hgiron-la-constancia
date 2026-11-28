@@ -676,7 +676,12 @@ async function orders(ctx,host,u) {
     const visible=all.slice(0,showCount);
     // Compact cards: number, customer and total up top; status chips; actions in one row.
     orderResults.replaceChildren(visible.length?el('div',{class:'order-list'},...visible.map(r=>{
+      const canDeliver=r.status==='pending'&&r.delivery_mode==='same_day'&&(role==='admin'||(role==='vendedor'&&String(r.created_by)===String(ctx.profile?.id)));
       const actions=[
+        ...(canDeliver?[button('✅ '+t('Entregado','Delivered'),()=>{
+          if(!window.confirm(t('¿Confirmas que ya entregaste el producto a ','Confirm you delivered the product to ')+customerName(customers,r.customer_id)+'?'))return {cancelled:true};
+          return db.rpc('lc_mark_delivered',{p_order_id:r.id}).then(()=>ctx.notify(t('Pedido marcado como entregado.','Order marked as delivered.')));
+        },{className:'deliver-btn'})]:[]),
         ...(orderEditor&&r.status==='pending'?[button(t('Editar','Edit'),()=>orderEditor.open(r.id),{refresh:false})]:[]),
         ...(['admin','bodega'].includes(role)&&r.status==='pending'&&!isDirectOrder(r) ? [button(t('Confirmar y reservar','Confirm and reserve'),()=>db.rpc('lc_confirm_order',{p_order_id:r.id}))] : []),
         ...(role==='admin'&&['pending','confirmed'].includes(r.status) ? [button(t('Cancelar','Cancel'),()=>{
@@ -685,7 +690,7 @@ async function orders(ctx,host,u) {
         })] : []),
         ...(selling?invoiceActions(r):[])];
       const inv=selling?invoiceNumber(r.invoice_number_text):'';
-      return el('article',{class:'order-card'},
+      return el('article',{class:'order-card'+(r.status==='delivered'?' delivered':'')},
         el('div',{class:'order-top'},
           el('div',{class:'order-id'},el('strong',{},customerName(customers,r.customer_id)),
             el('span',{class:'muted'},'#'+r.id+(inv?' · '+t('Factura ','Invoice ')+inv:''))),

@@ -82,11 +82,22 @@ function routeTimeline(ctx, day, {readOnly = false} = {}) {
   const next = route.findIndex(s => !s.visited);
   return el('ol', {class:'timeline'}, ...route.map((s, i) => {
     const state = s.sold ? 'sold' : s.visited ? 'visited' : i === next ? 'next' : 'pending';
-    const stateLabel = {sold: t('Con venta','Sold') + (Number(s.order_total) ? ' · ' + f.money(s.order_total) : ''), visited: t('Visitado sin venta','Visited, no sale'), next: t('Siguiente','Next'), pending: t('Pendiente','Pending')}[state];
+    const stateLabel = {sold: (s.delivered ? t('Entregado ✓','Delivered ✓') : (s.to_deliver ?? []).length ? t('Vendido · por entregar','Sold · to deliver') : t('Con venta','Sold')) + (Number(s.order_total) ? ' · ' + f.money(s.order_total) : ''), visited: t('Visitado sin venta','Visited, no sale'), next: t('Siguiente','Next'), pending: t('Pendiente','Pending')}[state];
     const phone = String(s.telefono ?? '').replace(/[^\d+]/g, '');
     const actions = el('div', {class:'stop-actions'},
       phone.length >= 7 && el('a', {href:'tel:' + phone}, '📞 ' + t('Llamar','Call')),
       (s.direccion || s.latitude != null) && el('a', {href:mapUrl(s), target:'_blank', rel:'noopener'}, '📍 ' + t('Mapa','Map')));
+    if (!readOnly && (s.to_deliver ?? []).length) {
+      const deliver = el('button', {type:'button', class:'deliver-btn'}, '✅ ' + t('Entregado','Delivered'));
+      deliver.addEventListener('click', async () => {
+        const n = s.to_deliver.length;
+        if (!confirm(t('¿Confirmas que ya entregaste ','Confirm you delivered ') + (n > 1 ? n + t(' pedidos a ',' orders to ') : t('el pedido a ','the order to ')) + s.nombre + '?')) return;
+        deliver.disabled = true;
+        try { for (const o of s.to_deliver) await ctx.db.rpc('lc_mark_delivered', {p_order_id: Number(o.id)}); ctx.notify(t('Entregado: ','Delivered: ') + s.nombre); ctx.refresh(); }
+        catch { deliver.disabled = false; ctx.notify(t('No se pudo marcar como entregado. Revisa la señal.','Could not mark as delivered. Check your signal.'), {error:true}); }
+      });
+      actions.append(deliver);
+    }
     if (!readOnly) {
       const order = el('button', {type:'button', class:'soft-primary'}, '🧾 ' + t('Pedido','Order'));
       order.addEventListener('click', () => ctx.go('orders', {customerId: s.customer_id}));
