@@ -761,7 +761,7 @@ function productCostEditor(ctx,u,products,pEdit,onCostsChanged) {
 
 async function inventory(ctx,host,u) {
   const {db,role,el}=ctx;
-  const {t,field,node,pick,table,panel,form,cash,choice,status,button}=u;
+  const {t,field,node,pick,table,panel,form,cash,choice,status,button,fold}=u;
   const [products,lots,moves,customers,prices]=await Promise.all([
     db.list('lc_products',{select:'*',order:'name.asc',limit:'500'}),
     db.list('lc_lots',byDate),db.list('lc_inventory_movements',byDate),
@@ -790,10 +790,21 @@ async function inventory(ctx,host,u) {
   const stockLocation=node('text',{readonly:true,value:t('Selecciona un producto','Select a product')});
   const eligibleProduct=()=>originOptions.find(p=>idEq(p.id,lotP.value));
   const locationFor=product=>product.origin==='own'?'production':'dispatch';
+  const addDays=(iso,n)=>{const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+  const shelfDays=id=>{try{const v=Number(localStorage.getItem('lc.shelf.'+id));return v>0&&v<4000?v:30;}catch{return 30;}};
+  const initials=name=>String(name??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/\s+/).filter(w=>w.length>2||/^[A-Z]/i.test(w)).map(w=>w[0].toUpperCase()).join('').slice(0,4)||'LT';
+  made.value=today();
+  let autoCode=true;lotCode.addEventListener('input',()=>{autoCode=!lotCode.value?true:false;});
   lotP.addEventListener('change',()=>{
     const product=eligibleProduct();
     stockLocation.value=product?locationName(locationFor(product)):t('Selecciona un producto','Select a product');
+    if(product){
+      if(autoCode||!lotCode.value){lotCode.value=initials(product.name)+'-'+today().replaceAll('-','');autoCode=true;}
+      if(!made.value)made.value=today();
+      expires.value=addDays(made.value||today(),shelfDays(product.id));
+    }
   });
+  made.addEventListener('change',()=>{const product=eligibleProduct();if(product&&/^\d{4}-\d{2}-\d{2}$/.test(made.value))expires.value=addDays(made.value,shelfDays(product.id));});
   const lotForm=form([
     lotProductPicker.node,field(t('Cantidad que entra','Incoming quantity'),lotQty),
     field(t('Código de lote','Lot code'),lotCode),field(t('Fecha de elaboración','Production date'),made),
@@ -814,6 +825,7 @@ async function inventory(ctx,host,u) {
       if(error?.code==='23505')throw new Error(t('Ese lote ya existe para este producto. No se agregó otra entrada. Revisa Lotes y vencimientos.','That lot already exists for this product. No additional intake was added. Check Lots and expiration.'));
       throw error;
     }
+    try{const days=Math.round((Date.parse(expires.value)-Date.parse(made.value))/864e5);if(days>0)localStorage.setItem('lc.shelf.'+product.id,String(days));}catch{}
     ctx.notify(t('Entrada registrada: ','Intake recorded: ')+quantity+' · '+product.name+' · '+locationName(destination)+'.');
     await ctx.refresh();
   },{refresh:false});
@@ -961,16 +973,87 @@ async function inventory(ctx,host,u) {
         availableQuantity(lotQtyAt(l,'dispatch'),l.reserved_qty??0)??'—'])));
   }
   lotSearch.addEventListener('input',renderLots);renderLots();
+  // ===== Tablero de productos =====
+  const todayIso=today();
+  const stockOf=new Map();
+  for(const l of lots){
+    const id=String(l.product_id),cur=stockOf.get(id)??{ready:0,production:0,expired:0,next:null};
+    const expired=l.expires_on&&l.expires_on<todayIso;
+    const disp=Number(lotQtyAt(l,'dispatch'))-Number(l.reserved_qty??0),prod=Number(lotQtyAt(l,'production'));
+    if(expired)cur.expired+=Math.max(0,disp)+Math.max(0,prod);
+    else{cur.ready+=Math.max(0,disp);cur.production+=Math.max(0,prod);if((disp>0||prod>0)&&(!cur.next||l.expires_on<cur.next))cur.next=l.expires_on;}
+    stockOf.set(id,cur);
+  }
+  const canReceive=p=>originOptions.some(o=>idEq(o.id,p.id));
+  const intakeFold=fold('📥 '+t('Entrada de producto (lote nuevo)','Product intake (new lot)'),'',ctx.el('p',{},t('Registra cuántas unidades recibiste. Si ya registraste el lote en Compras, no lo vuelvas a ingresar aquí. Esta entrada suma existencias y es solo para lotes nuevos. Usa el código y las fechas reales del lote.','Enter how many units you received. If you recorded the batch in Purchases, do not enter it again here. This adds to stock and is for new lots only. Use the actual lot code and dates.')),originOptions.length?lotForm:ctx.el('p',{class:'muted'},t('Todavía no hay productos que puedas recibir.','There are no eligible products to receive yet.')));
+  const productFold=adminCosts?fold('🏷️ '+t('Crear o editar producto','Create or edit product'),'',productsForm,editor,quickEditor):null;
+  const openIntake=p=>{lotP.value=String(p.id);lotP.dispatchEvent(new Event('change'));intakeFold.open=true;intakeFold.scrollIntoView({behavior:'smooth',block:'start'});setTimeout(()=>lotQty.focus(),350);};
+  const openEdit=p=>{if(!productFold)return;pEdit.value=p?String(p.id):'';pEdit.dispatchEvent(new Event('change'));productFold.open=true;productFold.scrollIntoView({behavior:'smooth',block:'start'});setTimeout(()=>pName.focus(),350);};
+  const boardSearch=node('search',{placeholder:t('Buscar producto…','Search product…')});
+  const boardFilter=pick([['all',t('Todos','All')],['low',t('Sin existencia','Out of stock')],['soon',t('Vencen pronto (7 días)','Expiring soon (7 days)')],['archived',t('Archivados','Archived')]]);
+  const board=el('div',{class:'stock-grid'});
+  const fmtQty=v=>new Intl.NumberFormat(ctx.lang==='en'?'en-US':'es-US',{maximumFractionDigits:3}).format(v);
+  const daysTo=iso=>Math.round((Date.parse(iso)-Date.parse(todayIso))/864e5);
+  function renderBoard(){
+    const q=normalizeSearch(boardSearch.value);
+    const shown=products.filter(p=>{
+      if(q&&!normalizeSearch(p.name).includes(q))return false;
+      const st=stockOf.get(String(p.id));
+      if(boardFilter.value==='archived')return p.active===false;
+      if(p.active===false&&boardFilter.value!=='all')return false;
+      if(boardFilter.value==='low')return st&&st.ready+st.production<=0;
+      if(boardFilter.value==='soon')return st?.next&&daysTo(st.next)<=7;
+      return true;
+    });
+    board.replaceChildren(...shown.map(p=>{
+      const st=stockOf.get(String(p.id));
+      const tracked=Boolean(st);
+      const total=tracked?st.ready+st.production:0;
+      const days=st?.next?daysTo(st.next):null;
+      const cls='card stock-card'+(p.active===false?' archived':'')+(tracked&&total<=0?' empty':'');
+      const actions=[];
+      if(canReceive(p)&&p.active!==false){const b=el('button',{type:'button',class:'soft-primary'},'＋ '+t('Entrada','Intake'));b.addEventListener('click',()=>openIntake(p));actions.push(b);}
+      if(productFold){const b=el('button',{type:'button'},'✏️ '+t('Editar','Edit'));b.addEventListener('click',()=>openEdit(p));actions.push(b);}
+      if(role==='admin')actions.push(statusControl(p));
+      return el('article',{class:cls},
+        el('div',{class:'stock-top'},el('h3',{},p.name),el('span',{class:'tag'},originLabel(p.origin))),
+        el('div',{class:'stock-main'},
+          tracked?el('div',{},el('strong',{class:'stock-qty'},fmtQty(st.ready)),el('span',{class:'muted'},t('listos en bodega','ready in warehouse'))):
+            el('div',{},el('strong',{class:'stock-qty muted'},'—'),el('span',{class:'muted'},t('sin control de existencia','stock not tracked'))),
+          el('div',{class:'stock-price'},el('strong',{},cash(p.price??p.base_price)),el('span',{class:'muted'},t('precio base','base price')))),
+        el('div',{class:'stop-tags'},
+          st?.production>0&&el('span',{class:'tag'},'🏭 '+t('En producción: ','In production: ')+fmtQty(st.production)),
+          days!=null&&el('span',{class:'tag '+(days<=3?'tag-danger':days<=7?'tag-gold':'')},'⏳ '+(days<0?t('Vencido','Expired'):days===0?t('Vence hoy','Expires today'):t('Vence en ','Expires in ')+days+t(' días',' days'))),
+          st?.expired>0&&el('span',{class:'tag tag-danger'},'⚠️ '+t('Vencido: ','Expired: ')+fmtQty(st.expired)),
+          p.active===false&&el('span',{class:'tag'},t('Archivado','Archived'))),
+        actions.length&&el('div',{class:'stock-actions'},...actions));
+    }));
+    if(!shown.length)board.append(el('p',{class:'muted'},t('No hay productos con ese filtro.','No products match this filter.')));
+  }
+  boardSearch.addEventListener('input',renderBoard);boardFilter.addEventListener('change',renderBoard);renderBoard();
+  const totals=[...stockOf.values()];
+  const summary=el('div',{class:'kpis'},
+    ...[[t('Productos','Products'),String(products.filter(p=>p.active!==false).length)],
+        [t('Con existencia','In stock'),String(totals.filter(x=>x.ready+x.production>0).length)],
+        [t('Vencen en 7 días','Expiring in 7 days'),String(totals.filter(x=>x.next&&daysTo(x.next)<=7).length)],
+        [t('Unidades vencidas','Expired units'),fmtQty(totals.reduce((a,x)=>a+x.expired,0))]]
+      .map(([l,v])=>el('div',{class:'kpi'},el('div',{class:'kpi-text'},el('span',{class:'kpi-label'},l),el('strong',{class:'kpi-value'},v)))));
+  const newBtn=productFold?el('button',{type:'button',class:'primary'},'＋ '+t('Nuevo producto','New product')):null;
+  newBtn?.addEventListener('click',()=>openEdit(null));
+  if(['bodega','produccion'].includes(role))intakeFold.open=true;
   host.append(
-    ...(['admin','produccion','bodega'].includes(role)?[panel(t('Entrada manual de productos','Manual stock intake'),
-      ctx.el('p',{},t('Registra cuántas unidades recibiste. Si ya registraste el lote en Compras, no lo vuelvas a ingresar aquí. Esta entrada suma existencias y es solo para lotes nuevos. Usa el código y las fechas reales del lote.','Enter how many units you received. If you recorded the batch in Purchases, do not enter it again here. This adds to stock and is for new lots only. Use the actual lot code and dates.')),
-      originOptions.length?lotForm:ctx.el('p',{class:'muted'},t('Todavía no hay productos que puedas recibir.','There are no eligible products to receive yet.')))]:[]),
-    panel(t('Catálogo de productos','Product catalog'),...(adminCosts?[productsForm,editor,quickEditor,field(t('Filtrar por costo','Filter by cost'),costFilter)]:[]),field(t('Buscar producto por nombre','Find product by name'),catalogSearch),catalogTable),
-    panel(t('Lotes y vencimientos','Lots and expiration'),field(t('Buscar por producto o lote','Find by product or batch'),lotSearch),lotsTable),
-    ...(role==='admin'?[stockWriteOff()]:[]),
-    panel(t('Transferencias a despacho','Dispatch transfers'),moveForm),
-    panel(t('Historial de movimientos','Stock movement history'),table([t('Registro','Record'),t('Lote','Lot'),t('Cantidad','Quantity'),t('Origen','From'),t('Destino','To'),t('Fecha','Date')],moves.map(m=>[m.reason==='write_off'?el('div',{},t('Baja de existencias','Stock write-off'),m.write_off_reason&&el('p',{class:'muted'},m.write_off_reason)):status(m.reason??m.kind??m.type),code(lots.find(l=>idEq(l.id,m.lot_id))??{id:m.lot_id}),Math.abs(m.quantity??m.production_delta??m.dispatch_delta??0) || Math.abs(m.dispatch_delta??0),locationName(m.from_location??(m.production_delta<0?'production':m.dispatch_delta<0?'dispatch':null)),locationName(m.to_location??(m.production_delta>0?'production':m.dispatch_delta>0?'dispatch':null)),(m.recorded_at??m.created_at??'').slice(0,10)]))),
-    ...(role==='admin'?[panel(t('Precios por cliente','Customer prices'),priceForm,table([t('Cliente','Customer'),t('Producto','Product'),t('Precio','Price')],prices.map(p=>[customerName(customers,p.customer_id),productLabel(p),cash(p.price)])))]:[])
+    summary,
+    panel(t('Productos y existencias','Products and stock'),
+      el('div',{class:'toolbar'},el('div',{class:'filters'},field(t('Buscar','Search'),boardSearch),field(t('Mostrar','Show'),boardFilter)),newBtn),
+      board),
+    ...(['admin','produccion','bodega'].includes(role)?[intakeFold]:[]),
+    ...(productFold?[productFold]:[]),
+    ...(adminCosts?[fold('📋 '+t('Lista con costos','List with costs'),'',field(t('Filtrar por costo','Filter by cost'),costFilter),field(t('Buscar producto por nombre','Find product by name'),catalogSearch),catalogTable)]:[]),
+    fold('📦 '+t('Lotes y vencimientos','Lots and expiration'),String(lots.length||''),field(t('Buscar por producto o lote','Find by product or batch'),lotSearch),lotsTable),
+    ...(role==='admin'?[(()=>{const w=stockWriteOff();const f=fold('🗑️ '+t('Dar de baja existencias','Write off stock'),'');f.append(...[...w.childNodes].slice(1));return f;})()]:[]),
+    fold('🔁 '+t('Transferir de producción a despacho','Transfer production to dispatch'),'',moveForm),
+    fold(t('Historial de movimientos','Stock movement history'),'',table([t('Registro','Record'),t('Lote','Lot'),t('Cantidad','Quantity'),t('Origen','From'),t('Destino','To'),t('Fecha','Date')],moves.map(m=>[m.reason==='write_off'?el('div',{},t('Baja de existencias','Stock write-off'),m.write_off_reason&&el('p',{class:'muted'},m.write_off_reason)):status(m.reason??m.kind??m.type),code(lots.find(l=>idEq(l.id,m.lot_id))??{id:m.lot_id}),Math.abs(m.quantity??m.production_delta??m.dispatch_delta??0) || Math.abs(m.dispatch_delta??0),locationName(m.from_location??(m.production_delta<0?'production':m.dispatch_delta<0?'dispatch':null)),locationName(m.to_location??(m.production_delta>0?'production':m.dispatch_delta>0?'dispatch':null)),(m.recorded_at??m.created_at??'').slice(0,10)]))),
+    ...(role==='admin'?[fold(t('Precios especiales por cliente','Special customer prices'),String(prices.length||''),priceForm,table([t('Cliente','Customer'),t('Producto','Product'),t('Precio','Price')],prices.map(p=>[customerName(customers,p.customer_id),productLabel(p),cash(p.price)])))]:[])
   );
 }
 
