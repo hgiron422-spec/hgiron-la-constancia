@@ -1,5 +1,5 @@
 // Write-behind for idempotent operations, isolated by project and authenticated user.
-const methods = new Set(['lc_create_order','lc_record_visit']);
+const methods = new Set(['lc_create_order','lc_record_visit','lc_record_payment']);
 const storeName = 'outbox';
 export const orderFailureReason=error=>error?.message==='Product is archived'?'product-archived':null;
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
@@ -39,6 +39,7 @@ export function makeQueue({scope, db}) {
   const allowed = {
     lc_create_order: ['p_customer_id','p_items','p_notes','p_request_id','p_delivery_mode'],
     lc_record_visit: ['p_customer_id','p_notes','p_order_placed','p_no_order_reason','p_latitude','p_longitude','p_request_id'],
+    lc_record_payment: ['p_order_id','p_amount','p_method','p_reference','p_request_id','p_bank'],
   };
   const enqueue = async (rpc,args) => {
     if (!methods.has(rpc) || !args || Object.keys(args).some(k=>!allowed[rpc].includes(k))) {

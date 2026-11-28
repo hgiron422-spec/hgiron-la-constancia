@@ -10,7 +10,13 @@ export function isPublicKey(value) {
   } catch { return false; }
 }
 
-export function createClient(config, { request = fetch.bind(globalThis), storage = globalThis.sessionStorage, clock = Date.now } = {}) {
+function defaultStorage() {
+  try { const s = globalThis.localStorage; s.setItem('lc.probe', '1'); s.removeItem('lc.probe'); return s; } catch { return globalThis.sessionStorage; }
+}
+// Read RPCs whose last answer is kept on the phone so screens open without internet.
+const CACHED_RPCS = new Set(['lc_my_day','lc_receivables','lc_customer_credit','lc_sellers_day','lc_week_plan','lc_warehouse_stock','lc_list_staff','lc_customer_statement','lc_my_daily_sales','lc_weekly_report']);
+
+export function createClient(config, { request = fetch.bind(globalThis), storage = defaultStorage(), clock = Date.now } = {}) {
   const url = new URL(config.supabaseUrl);
   if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash || !isPublicKey(config.supabaseKey)) {
     throw new Error('Supabase requires a valid HTTPS project URL and a publishable key.');
@@ -49,6 +55,28 @@ export function createClient(config, { request = fetch.bind(globalThis), storage
       throw error;
     }
     return data;
+  }
+  const cacheStore = globalThis.localStorage;
+  const who = () => { try { return JSON.parse(atob(session.access_token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/'))).sub || 'x'; } catch { return 'x'; } };
+  const cacheKey = (kind, name, args) => 'lc.cache.' + url.hostname + '.' + who() + '.' + kind + ':' + name + ':' + JSON.stringify(args ?? {});
+  const offlineError = e => e instanceof TypeError || globalThis.navigator?.onLine === false && !e?.status;
+  async function cached(kind, name, args, fn) {
+    if (!session) return fn();
+    const key = cacheKey(kind, name, args);
+    try {
+      const value = await fn();
+      try { cacheStore?.setItem(key, JSON.stringify({at: Date.now(), value})); } catch {}
+      return value;
+    } catch (error) {
+      if (!offlineError(error)) throw error;
+      let hit = null; try { hit = JSON.parse(cacheStore?.getItem(key) || 'null'); } catch {}
+      if (!hit) throw error;
+      globalThis.dispatchEvent?.(new CustomEvent('lc-from-cache', {detail: {at: hit.at}}));
+      return hit.value;
+    }
+  }
+  function clearCache() {
+    try { for (let i = cacheStore.length - 1; i >= 0; i--) { const k = cacheStore.key(i); if (k?.startsWith('lc.cache.' + url.hostname + '.')) cacheStore.removeItem(k); } } catch {}
   }
   let refreshInFlight = null;
   let generation = 0;
@@ -140,19 +168,22 @@ export function createClient(config, { request = fetch.bind(globalThis), storage
       async signOut() {
         const previous = session;
         generation++;
-        save(null); clearSetup();
+        clearCache(); save(null); clearSetup();
         if (previous) {
           try { await send('/auth/v1/logout', { method: 'POST', token: previous.access_token, query: { scope: 'local' } }); } catch {}
         }
       },
     },
-    list: (table, query = {}) => authorized(tablePath(table), { query }),
+    list: (table, query = {}) => cached('list', table, query, () => authorized(tablePath(table), { query })),
+    hasSession: () => Boolean(session),
     insert: (table, data) => authorized(tablePath(table), { method: 'POST', body: data, prefer: 'return=representation' }),
     update: (table, data, query) => {
       if (!query || !Object.keys(query).some(key => !['select', 'order', 'limit', 'offset'].includes(key))) throw new Error('Update requires an explicit filter');
       return authorized(tablePath(table), { method: 'PATCH', query, body: data, prefer: 'return=representation' });
     },
-    rpc: (name, args = {}) => authorized('/rest/v1/rpc/' + encodeURIComponent(name), { method: 'POST', body: args }),
+    rpc: (name, args = {}) => CACHED_RPCS.has(name)
+      ? cached('rpc', name, args, () => authorized('/rest/v1/rpc/' + encodeURIComponent(name), { method: 'POST', body: args }))
+      : authorized('/rest/v1/rpc/' + encodeURIComponent(name), { method: 'POST', body: args }),
     storage: {
       // Private-bucket upload; path segments are encoded one by one.
       async upload(bucket, path, blob) {

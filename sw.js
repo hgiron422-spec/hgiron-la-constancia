@@ -1,4 +1,4 @@
-const CACHE = 'la-constancia-shell-2026-11-28k';
+const CACHE = 'la-constancia-shell-2026-11-28l';
 const ROOT = new URL('./', self.location.href);
 // Only static frontend assets; never cache auth requests or database responses.
 const known = /^(?:|index\.html|[a-z][a-z0-9_.-]*\.(?:js|css|svg|png|webmanifest))$/;
@@ -14,8 +14,10 @@ self.addEventListener('fetch', event=>{
   if(request.headers.has('authorization')) return;
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE);
+    const early=await cache.match(request)||(request.mode==='navigate'?await cache.match(ROOT.href):null);
     try {
-      const res=await fetch(request);
+      // With weak signal, use the saved copy after 4 s instead of waiting.
+      const res=early?await Promise.race([fetch(request),new Promise((_,no)=>setTimeout(()=>no(new Error('slow')),4000))]):await fetch(request);
       if(res.ok && res.type==='basic' && !/no-store/i.test(res.headers.get('cache-control')??'')) {
         await cache.put(request,res.clone()).catch(()=>{});
       }

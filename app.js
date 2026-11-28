@@ -31,7 +31,7 @@ const roleTabs={
   chofer:['deliveries'],
 };
 const roleName={secretaria:['Secretaría','Secretary'],admin:['Administración','Administration'],vendedor:['Ventas','Sales'],bodega:['Bodega','Warehouse'],produccion:['Producción','Production'],chofer:['Reparto','Delivery']};
-const allowedQueue=new Set(['lc_create_order','lc_record_visit']);
+const allowedQueue=new Set(['lc_create_order','lc_record_visit','lc_record_payment']);
 
 export function el(tag, attrs={}, ...children) {
   const node=document.createElement(tag);
@@ -175,7 +175,7 @@ async function updateConnection(){
   try{entries=current?await current.entries():[];}catch{}
   if(generation!==connectionVersion||current!==queue||!profile)return;
   const items=[];
-  if(!online)items.push(el('p',{},t2('Sin conexión. Mantén esta pantalla abierta. Los cambios no confirmados no cuentan como registrados.','Offline. Keep this screen open. Unconfirmed changes are not saved to the server.')));
+  if(!online)items.push(el('p',{},'📴 '+t2('Sin conexión. Puedes seguir viendo tus datos y guardar pedidos, cobros y visitas: se envían solos cuando vuelva la señal.','Offline. You can keep viewing your data and save orders, payments and visits: they are sent automatically when the signal returns.')));
   if(entries.length){
     const pending=entries.filter(entry=>entry.state==='pending').length;
     const failed=entries.filter(entry=>entry.state==='failed').length;
@@ -189,7 +189,7 @@ async function updateConnection(){
         if(!confirm(t2('¿Retirar este elemento local? No se borrará nada del servidor.','Remove this local entry? Nothing will be deleted from the server.')))return;
         try{await current.discard(item.id);}catch{notify(t2('No se pudo retirar.','Could not remove.'),{error:true});}
       });
-      items.push(el('div',{class:'actions'},el('span',{},new Date(item.queuedAt).toLocaleString(lang)+' · '+(item.rpc==='lc_create_order'?t2('Pedido','Order'):t2('Cobro','Payment'))+(item.reason==='product-archived'?' · '+t2('Producto archivado. No se guardó el pedido.','Archived product. Order was not saved.') : '')),del));
+      items.push(el('div',{class:'actions'},el('span',{},new Date(item.queuedAt).toLocaleString(lang)+' · '+(item.rpc==='lc_create_order'?t2('Pedido','Order'):item.rpc==='lc_record_visit'?t2('Visita','Visit'):t2('Cobro','Payment'))+(item.reason==='product-archived'?' · '+t2('Producto archivado. No se guardó el pedido.','Archived product. Order was not saved.') : '')),del));
     }
   }
   connection.replaceChildren(...items);connection.hidden=!items.length;
@@ -202,6 +202,20 @@ async function syncPending(){
   finally {updateConnection();}
 }
 
+function startOffline(){
+  let saved=null;
+  try{saved=JSON.parse(localStorage.getItem('lc.identity')||'null');}catch{}
+  if(!saved?.user?.id||!saved?.profile||!roleTabs[saved.profile.roll]||!db?.hasSession?.())return false;
+  const seq=++accessVersion;
+  user=saved.user;profile=saved.profile;scope=saved.scope;authIssue=null;startedOffline=true;
+  enableQueue=['vendedor','admin'].includes(profile.roll);
+  try{if(globalThis.indexedDB)queue=makeQueue({scope,db:{rpc:async(name,args)=>{
+    if(seq!==accessVersion||!profile)return {error:{status:401},status:401};
+    try{return {data:await db.rpc(name,args),error:null};}catch(error){return {error,status:error.status};}
+  }}});}catch{}
+  renderApp();return true;
+}
+let startedOffline=false;
 let accessVersion=0;
 async function startForUser(nextUser){
   const seq=++accessVersion;
@@ -214,13 +228,14 @@ async function startForUser(nextUser){
     profile=profiles[0];
     scope=new URL(config.supabaseUrl).hostname+'|'+user.id;
     try{
-      enableQueue=profile.roll==='vendedor'||sessionStorage.getItem('lc.queue.allowed.'+scope)==='yes';
+      enableQueue=['vendedor','admin'].includes(profile.roll)||sessionStorage.getItem('lc.queue.allowed.'+scope)==='yes';
       if(globalThis.indexedDB)queue=makeQueue({scope,db:{rpc:async(name,args)=>{
         if(seq!==accessVersion||!profile)return {error:{status:401},status:401};
         try{return {data:await db.rpc(name,args),error:null};}
         catch(error){return {error,status:error.status};}
       }}});
     }catch{}
+    try{localStorage.setItem('lc.identity',JSON.stringify({user:{id:user.id,email:user.email},profile,scope,at:Date.now()}));}catch{}
     renderApp();if(enableQueue)syncPending();
   }catch(error){
     if(seq!==accessVersion)return;
@@ -233,7 +248,6 @@ async function startForUser(nextUser){
 let sectionOptions={};
 function go(id,options={}){
   if(!profile||!roleTabs[profile.roll]?.includes(id))return;
-  if(!isOnline()){notify(t2('Conéctate para abrir otro módulo.','Reconnect to open another module.'),{error:true});return;}
   section=id;
   sectionOptions=id==='payments'&&/^\d{1,19}$/.test(options.orderId??'')?{orderId:options.orderId}:
     id==='customers'&&typeof options.salesRouteId==='string'&&/^[1-9]\d{0,18}$/.test(options.salesRouteId)?{salesRouteId:options.salesRouteId}:
@@ -286,7 +300,7 @@ async function renderApp(){
   const intro=el('div',{class:'hero'},el('p',{class:'eyebrow'},translate(roleName[profile.roll])),el('h1',{id:'page-title'},translate(module)),el('p',{},t2(module[2],module[3])));
   const body=el('div',{class:'module-content'});
   const loading=el('p',{class:'muted',role:'status'},t2('Cargando…','Loading…'));
-  const refresh=()=>{if(isOnline()&&generation===renderVersion)renderApp();};
+  const refresh=()=>{if(generation===renderVersion)renderApp();};
   const ctx={db,el,lang,role:profile.roll,notify,refresh,profile,user,t2,submitQueued,supabaseUrl:config.supabaseUrl,go,sectionOptions};
   content.replaceChildren(intro,loading,body);
   try{
@@ -313,6 +327,7 @@ async function renderApp(){
 async function signOut(expired=false){
   accessVersion++;renderVersion++;user=null;profile=null;queue=null;section=null;sectionOptions={};
   for(const modal of document.querySelectorAll('dialog')){if(modal.open)modal.close();modal.remove();}
+  try{localStorage.removeItem('lc.identity');}catch{}startedOffline=false;
   notify(null);authIssue=expired?'expired':null;const pending=db?.auth.signOut();renderAccount();await pending;
 }
 
@@ -325,7 +340,10 @@ async function initialize(){
     history.replaceState(null,'',location.pathname+location.search);
     try { if(!await db.auth.importFragment(fragment))authIssue='expired'; } catch { authIssue='expired'; }
   }
-  if(!isOnline()){authIssue='offline';renderAccount();return;}
+  if(!isOnline()){
+    if(startOffline())return;
+    authIssue='offline';renderAccount();return;
+  }
   try {
     const verified=await db.auth.user();
     if(verified)await startForUser(verified);
@@ -340,7 +358,7 @@ async function initialize(){
 $('#locale').addEventListener('click',()=>{
   lang=lang==='es'?'en':'es';
   try{localStorage.setItem('lc.language',lang);}catch{}
-  if(profile&&isOnline()){notify(null);renderApp();}else if(profile){setChrome();renderNav();updateConnection();}else renderAccount();
+  if(profile){notify(null);renderApp();}else renderAccount();
 });
 $('#logout').addEventListener('click',()=>signOut());
 function paintThemeButton(){
@@ -357,7 +375,18 @@ $('#theme').addEventListener('click',()=>{
   paintThemeButton();
 });
 paintThemeButton();
-window.addEventListener('online',()=>{updateConnection();if(enableQueue)syncPending();});
+window.addEventListener('online',async()=>{
+  updateConnection();
+  if(startedOffline&&db){startedOffline=false;try{const verified=await db.auth.user();if(!verified){await signOut(true);return;}}catch(error){if(error.status===401){await signOut(true);return;}}}
+  if(enableQueue)await syncPending();
+  if(profile)renderApp();
+});
+let cacheNoticeShown=0;
+window.addEventListener('lc-from-cache',event=>{
+  if(Date.now()-cacheNoticeShown<4000)return;cacheNoticeShown=Date.now();
+  const at=new Date(event.detail?.at||Date.now());
+  notify(t2('Sin conexión: mostrando lo guardado en el teléfono (','Offline: showing data saved on this phone (')+at.toLocaleString(lang,{dateStyle:'short',timeStyle:'short'})+').');
+});
 window.addEventListener('offline',updateConnection);
 window.addEventListener('lc-outbox-changed',updateConnection);
 if('serviceWorker' in navigator && location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});

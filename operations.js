@@ -464,7 +464,15 @@ async function orders(ctx,host,u) {
       return {product_id:Number(product.value),quantity:readDecimalQuantity(quantity.value,t),...(measured?{measured_weights:measured}:{})};
     }),p_notes:notes.value.trim()||null,p_request_id:createKey};
     if(payload.p_items.some(item=>products.some(p=>p.active===false&&idEq(p.id,item.product_id))))throw archivedOrderError();
-    if(!isOnline())throw noConnection();
+    if(!isOnline()){
+      if(!ctx.submitQueued||(credits&&credits.values().length))throw noConnection();
+      const res=await ctx.submitQueued('lc_create_order',payload);
+      if(!res?.queued)throw noConnection();
+      createKey=uuid();customerPicker.clear();mode.value='';notes.value='';resetLineItems();
+      reviewBox.replaceChildren(el('p',{class:'notice'},'📴 '+t('Pedido guardado en el teléfono. Se enviará y se creará la factura solo cuando vuelva la señal.','Order saved on the phone. It will be sent and invoiced automatically when the signal returns.')));
+      ctx.notify(t('Pedido guardado sin conexión.','Order saved offline.'));
+      return;
+    }
     try{
       draft=validateDraft(await saveDraft({customerId:payload.p_customer_id,mode:payload.p_delivery_mode,items:payload.p_items,notes:payload.p_notes,credits:credits?.values()}));
     }catch(error){
@@ -1027,7 +1035,15 @@ async function payments(ctx,host,u) {
   const photo=receiptMod.photoInput(ctx);photo.node.hidden=true;
   method.addEventListener('change',()=>{photo.node.hidden=!['check','zelle'].includes(method.value);if(photo.node.hidden)photo.clear();});
   const save=form([fastOrderPicker(ctx,u,order,orders,customers,t('Pedido','Order')),balance,field(t('Monto USD','Amount USD'),amount),field(t('Forma de pago','Payment method'),method),refLabelField,bankField,photo.node],t('Registrar cobro','Record payment'),async()=>{
-    if(typeof navigator!=='undefined'&&navigator.onLine===false)throw new Error(t('Conéctate para registrar cobros. No se guardan sin conexión.','Connect to record payments. Payments are not stored offline.'));
+    const payArgs={p_order_id:Number(order.value),p_amount:Number(amount.value),p_method:method.value,p_reference:ref.value.trim()||'',p_request_id:payKey,p_bank:method.value==='check'?bank.value.trim():''};
+    if(typeof navigator!=='undefined'&&navigator.onLine===false){
+      if(!ctx.submitQueued)throw new Error(t('Conéctate para registrar cobros.','Connect to record payments.'));
+      const res=await ctx.submitQueued('lc_record_payment',payArgs);
+      if(!res?.queued)throw new Error(t('Conéctate para registrar cobros.','Connect to record payments.'));
+      payKey=uuid();
+      ctx.notify(t('Cobro guardado en el teléfono; se enviará solo al volver la señal.','Payment saved on the phone; it will be sent when the signal returns.')+(photo.file()?' '+t('Sube la foto del comprobante cuando tengas señal.','Upload the receipt photo once you have signal.'):''));
+      photo.clear();order.form?.reset();return {cancelled:true};
+    }
     const r=await db.rpc('lc_record_payment',{p_order_id:Number(order.value),p_amount:Number(amount.value),p_method:method.value,p_reference:ref.value.trim()||null,p_request_id:payKey,p_bank:method.value==='check'?bank.value.trim():''});
     payKey=uuid();
     const file=photo.file();
