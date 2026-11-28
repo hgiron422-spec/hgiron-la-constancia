@@ -19,9 +19,11 @@ export function filterCustomers(rows,value,getText){
   if(!query)return rows;
   const explicit=query.match(/^(?:#\s*|(?:cliente|customer)\s*#?\s*)(\d+)$/);
   if(explicit){const number=customerNumber(explicit[1]);return number?rows.filter(row=>customerNumber(row)===number):[];}
-  if(/^\d+$/.test(query)&&customerNumber(query)){
-    const exact=rows.filter(row=>customerNumber(row)===query);
-    if(exact.length)return exact;
-  }
-  return rows.filter(row=>customerSearchText(getText(row)).includes(query));
+  const digits=/^[\d\s().+-]+$/.test(query)?query.replace(/\D/g,''):'';
+  const matches=row=>{
+    const text=customerSearchText(getText(row));
+    return text.includes(query)||(digits.length>=3&&text.replace(/\D/g,'').includes(digits));
+  };
+  const exact=/^\d+$/.test(query)&&customerNumber(query)?rows.filter(row=>customerNumber(row)===query):[];
+  return exact.length?[...exact,...rows.filter(row=>!exact.includes(row)&&matches(row))]:rows.filter(matches);
 }

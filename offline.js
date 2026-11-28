@@ -1,5 +1,5 @@
 // Write-behind for idempotent operations, isolated by project and authenticated user.
-const methods = new Set(['lc_create_order']);
+const methods = new Set(['lc_create_order','lc_record_visit']);
 const storeName = 'outbox';
 export const orderFailureReason=error=>error?.message==='Product is archived'?'product-archived':null;
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
@@ -38,6 +38,7 @@ export function makeQueue({scope, db}) {
   const announce = () => globalThis.dispatchEvent?.(new CustomEvent('lc-outbox-changed'));
   const allowed = {
     lc_create_order: ['p_customer_id','p_items','p_notes','p_request_id','p_delivery_mode'],
+    lc_record_visit: ['p_customer_id','p_notes','p_order_placed','p_no_order_reason','p_latitude','p_longitude','p_request_id'],
   };
   const enqueue = async (rpc,args) => {
     if (!methods.has(rpc) || !args || Object.keys(args).some(k=>!allowed[rpc].includes(k))) {

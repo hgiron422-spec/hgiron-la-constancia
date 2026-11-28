@@ -20,7 +20,7 @@ const labels = {
   equipo: ['Equipo','Staff','Organiza el acceso y los roles de tu equipo.','Manage team access and roles.'],
 };
 const roleTabs={
-  admin:Object.keys(labels).filter(id=>id!=='facturas'),
+  admin:Object.keys(labels),
   secretaria:['facturas'],
   vendedor:['customers','salesRoutes','visits','orders','payments','reports'],
   bodega:['inventory','orders','deliveries'],
@@ -28,7 +28,7 @@ const roleTabs={
   chofer:['deliveries'],
 };
 const roleName={secretaria:['Secretaría','Secretary'],admin:['Administración','Administration'],vendedor:['Ventas','Sales'],bodega:['Bodega','Warehouse'],produccion:['Producción','Production'],chofer:['Reparto','Delivery']};
-const allowedQueue=new Set(['lc_create_order']);
+const allowedQueue=new Set(['lc_create_order','lc_record_visit']);
 
 export function el(tag, attrs={}, ...children) {
   const node=document.createElement(tag);
@@ -204,7 +204,7 @@ async function startForUser(nextUser){
     profile=profiles[0];
     scope=new URL(config.supabaseUrl).hostname+'|'+user.id;
     try{
-      enableQueue=sessionStorage.getItem('lc.queue.allowed.'+scope)==='yes';
+      enableQueue=profile.roll==='vendedor'||sessionStorage.getItem('lc.queue.allowed.'+scope)==='yes';
       if(globalThis.indexedDB)queue=makeQueue({scope,db:{rpc:async(name,args)=>{
         if(seq!==accessVersion||!profile)return {error:{status:401},status:401};
         try{return {data:await db.rpc(name,args),error:null};}
@@ -299,7 +299,7 @@ async function initialize(){
 $('#locale').addEventListener('click',()=>{
   lang=lang==='es'?'en':'es';
   try{localStorage.setItem('lc.language',lang);}catch{}
-  if(profile&&isOnline()){notify(null);renderApp();}else if(profile){setChrome();updateConnection();}else renderAccount();
+  if(profile&&isOnline()){notify(null);renderApp();}else if(profile){setChrome();renderNav();updateConnection();}else renderAccount();
 });
 $('#logout').addEventListener('click',()=>signOut());
 window.addEventListener('online',()=>{updateConnection();if(enableQueue)syncPending();});

@@ -38,7 +38,7 @@ export async function mountFinance(section,ctx,host,u,today){
     const form=el('form',{class:'ops-form'},fields,el('div',{class:'ops-actions'},submit));
     let frozen=[];
     const unlock=()=>{for(const n of frozen)n.disabled=false;frozen=[];};
-    const lock=()=>{for(const n of Object.values(fields).flatMap(f=>f.querySelectorAll('input,select,textarea')))if(!n.disabled){n.disabled=true;frozen.push(n);}};
+    const lock=()=>{for(const n of Object.values(fields).flatMap(f=>[...f.querySelectorAll('input,select,textarea')]))if(!n.disabled){n.disabled=true;frozen.push(n);}};
     form.addEventListener('submit',async event=>{
       event.preventDefault();
       if(writing||loading||!form.reportValidity()||(uncertainWrite&&!request))return;

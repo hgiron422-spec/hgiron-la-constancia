@@ -16,9 +16,16 @@ export function invoiceBalance(row){
   return {total,credits,verified,pending,due:total-credits-verified,available:Math.max(0,total-credits-verified-pending)};
 }
 const canceled=row=>['canceled','cancelled'].includes(row.status);
-const dateOf=value=>/^\d{4}-\d{2}-\d{2}/.test(String(value??''))?String(value).slice(0,10):'—';
+const localDate=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
+const dateOf=value=>{
+  const raw=String(value??'');
+  if(/^\d{4}-\d{2}-\d{2}$/.test(raw))return raw;
+  if(!/^\d{4}-\d{2}-\d{2}T/.test(raw))return '—';
+  const when=new Date(raw);
+  return Number.isNaN(when.getTime())?raw.slice(0,10):localDate.format(when);
+};
 export async function mountSecretary(ctx,host){
-  if(ctx.role!=='secretaria')return;
+  if(!['secretaria','admin'].includes(ctx.role))return;
   const {db,el}=ctx,t=ctx.t2??((es,en)=>ctx.lang==='en'?en:es);
   const usd=new Intl.NumberFormat(ctx.lang==='en'?'en-US':'es-US',{style:'currency',currency:'USD'});
   const money=cents=>cents==null?'—':usd.format(cents/100);
@@ -159,7 +166,7 @@ export async function mountSecretary(ctx,host){
       if(!number)actions.append(msg(t('No se pudo comprobar el número de factura.','The invoice number could not be verified.'),true));
       else if(invoiceCredits&&trustedInvoiceLines(row,row.items)&&parseMoney(row.total)!==null&&parseMoney(row.discount)!==null){
         const invoice={id,number,title:invoiceBrand+' · '+t('Factura','Invoice'),lang:ctx.lang,customer:row.customer_name,customerAddress:row.customer_address,customerPhone:row.customer_phone,date:dateOf(row.created_at),dueDate:/^\d{4}-\d{2}-\d{2}$/.test(row.due_date??'')?row.due_date:'',
-          status:status(row.status),deliveryMode:deliveryModeLabel(row.delivery_mode,t),canceled:canceled(row),subtotal:money(parseMoney(row.subtotal)),discount:money(parseMoney(row.discount)),
+          status:status(row.status),deliveryMode:deliveryModeLabel(row.delivery_mode,t),canceled:canceled(row),subtotal:money(parseMoney(row.subtotal)),discount:parseMoney(row.discount)?'-'+money(parseMoney(row.discount)):money(parseMoney(row.discount)),
           credits:creditInvoiceItems(invoiceCredits,ctx.lang,value=>usd.format(Number(value))),creditTotal:invoiceCredits.length?usd.format(-Number(row.product_credit)):null,
           total:money(parseMoney(row.total)),balance:invoiceNotes(row,b),
           items:row.items.map(x=>({name:x.product_name,measuredWeights:x.measured_weights,qty:String(x.quantity),price:money(parseMoney(x.unit_price)),amount:money(orderLineCents(x.quantity,x.unit_price))}))};
@@ -198,7 +205,7 @@ export async function mountSecretary(ctx,host){
       last=cursor;
       if(!more){ledger.replaceChildren();cardSummary.clear();}
       for(const [id,summary] of latestCards)cardSummary.set(id,summary);
-      if(ledger.lastElementChild?.dataset.more)ledger.lastElementChild.remove();
+      ledger.querySelector('[data-more]')?.remove();
       ledger.append(...cards);
       if(rows.length===pageSize&&last)ledger.append(button(t('Ver más','Show more'),()=>void load(true),{'data-more':'1'}));
       if(!more&&!cards.length)ledger.append(text(t('No hay facturas disponibles.','No invoices available.')));

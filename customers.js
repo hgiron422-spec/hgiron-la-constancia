@@ -140,7 +140,7 @@ function customerEditor(ctx, customer, route, staff, closeThen, assignNow=false,
     if (latitude!==null&&!assignedVendor) {
       routing.open=true;alert.hidden=false;alert.textContent=t('Para guardar la ubicación, asigna un vendedor o quita la ubicación.','To save the location, assign a salesperson or remove the location.');submit.disabled=false;close.disabled=false;return;
     }
-    if(!phone.value.trim()||!address.value.trim()){
+    if(!assignNow&&(!phone.value.trim()||!address.value.trim())){
       alert.hidden=false;alert.textContent=t('Completa el teléfono y la dirección.','Enter both a phone number and an address.');submit.disabled=false;close.disabled=false;return;
     }
     const payload={Nombre_cliente:name.value.trim(),Telefono_cliente:phone.value.trim()||null,Direccion_cliente:address.value.trim()||null};

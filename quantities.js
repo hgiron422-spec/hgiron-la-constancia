@@ -2,6 +2,7 @@
 export function quantityMilli(value,{allowZero=false,max=999999999}={}){
   const match=String(value??'').trim().match(/^(?:(\d+)(?:[.,](\d{1,3}))?|[.,](\d{1,3}))$/);
   if(!match)return null;
+  if(globalThis.document?.documentElement?.lang==='en'&&/^\d{1,3},\d{3}$/.test(String(value).trim()))return null;
   const integer=Number(match[1]??'0');
   if(!Number.isSafeInteger(integer)||integer>Math.floor(Number.MAX_SAFE_INTEGER/1000))return null;
   const milli=integer*1000+Number((match[2]??match[3]??'').padEnd(3,'0'));
