@@ -2,6 +2,7 @@ import {mountSellerSales} from './seller-sales.js';
 import {checkedCredits,orderCreditLines,creditInvoiceItems,creditCents,creditForm} from './product-credit.js';
 import {makeWeightEditor,showRecordedWeight,weightInvoiceDetails,totalRecordedWeight} from './measured-weight.js';
 import {customerNumberSelection,customerNumber,customerNumberLabel,customerIdArg,filterCustomers,customerSearchText} from './customer-number.js';
+import {parseVoice,voiceButton,productQuickBar} from './order-quick.js';
 import {canEditOrders,makeOrderEditor} from './order-edit.js';
 import {deliveryModeLabel,isDirectOrder,warehouseOrdersQuery,warehouseReadyOrders} from './delivery-mode.js';
 import {quantityMilli,orderLineCents,availableQuantity} from './quantities.js';
@@ -316,41 +317,80 @@ async function orders(ctx,host,u) {
   const updateWeight=()=>showRecordedWeight(weightPreview,lines,ctx.lang);
   const activeProducts=products.filter(p=>p.active!==false);
   const archivedOrderError=()=>new Error(t('Ese producto está archivado. Actualiza Pedidos y elige un producto activo.','That product is archived. Refresh Orders and select an active product.'));
+  const unitPriceOf=id=>{const p=products.find(row=>idEq(row.id,id));const custom=prices.find(row=>idEq(row.product_id,id)&&idEq(row.customer_id,cust.value));return custom?.price ?? p?.price ?? p?.base_price ?? 0;};
+  const totalBar=el('div',{class:'order-totalbar'});
   const estimate=()=>{
-    const value=lines.reduce((sum,{product,quantity})=>{
-      const p=products.find(row=>idEq(row.id,product.value));
-      const custom=prices.find(row=>idEq(row.product_id,product.value)&&idEq(row.customer_id,cust.value));
-      return sum+(orderLineCents(quantity.value,custom?.price ?? p?.price ?? p?.base_price ?? 0)??0);
-    },0);
+    let value=0;
+    for(const line of lines){
+      const cents=orderLineCents(line.quantity.value,unitPriceOf(line.product.value));
+      value+=cents??0;
+      line.priceLabel.textContent=cash(unitPriceOf(line.product.value))+' c/u';
+      line.totalLabel.textContent=cents==null?'—':cash(cents/100);
+    }
     preview.textContent=t('Subtotal estimado: ','Estimated subtotal: ')+cash(value/100);
+    totalBar.replaceChildren(el('span',{},lines.length+' '+(lines.length===1?t('producto','product'):t('productos','products'))),el('strong',{},cash(value/100)));
+    emptyLines.hidden=lines.length>0;
   };
+  const emptyLines=el('p',{class:'muted lines-empty'},t('Agrega productos con el buscador, con los atajos o dictando por voz 🎤.','Add products with the search, the shortcuts or by voice 🎤.'));
   const addLine=(saved=null)=>{
     const product=pick(choice(activeProducts),{required:true,placeholder:t('Elegir producto','Choose product')});
-    const quantity=decimalQuantityInput(node,{value:saved?String(saved.quantity):'1'});
+    product.hidden=true;product.required=false;
+    const quantity=decimalQuantityInput(node,{value:saved?String(saved.quantity):'1','aria-label':t('Cantidad','Quantity')});
+    quantity.classList.add('qty-input');
     if(saved)product.value=String(saved.product_id);
-    const remove=el('button',{type:'button'},t('Quitar','Remove'));
+    const name=el('strong',{class:'line-name'},products.find(p=>idEq(p.id,product.value))?.name??t('Producto','Product'));
+    const priceLabel=el('span',{class:'muted line-price'});
+    const totalLabel=el('strong',{class:'line-total'});
+    const step=d=>{const cur=Number(String(quantity.value).replace(',','.'))||0;const next=Math.max(0,Math.round((cur+d)*1000)/1000);quantity.value=String(next||1);estimate();};
+    const minus=el('button',{type:'button',class:'step-btn','aria-label':t('Menos','Less')},'−');
+    const plus=el('button',{type:'button',class:'step-btn','aria-label':t('Más','More')},'+');
+    minus.addEventListener('click',()=>step(-1));plus.addEventListener('click',()=>step(1));
+    const remove=el('button',{type:'button',class:'line-remove','aria-label':t('Quitar','Remove')},'✕');
     const weight=makeWeightEditor(ctx,u,id=>products.find(p=>idEq(p.id,id))?.name,id=>saved&&String(saved.product_id)===id?saved.measured_weights:null,updateWeight);
     weight.setProduct(product.value);
-    const row=el('div',{class:'ops-item'},field(t('Producto','Product'),product),field(t('Cantidad','Quantity'),quantity),remove,weight.region);
-    const line={product,quantity,row,remove,weight};
+    const row=el('div',{class:'line-row'},
+      el('div',{class:'line-info'},name,priceLabel),
+      el('div',{class:'stepper-box'},minus,quantity,plus),
+      totalLabel,remove,product,el('div',{class:'line-weight'},weight.region));
+    const line={product,quantity,row,remove,weight,priceLabel,totalLabel};
     lines.push(line);
     itemArea.append(row);
     product.addEventListener('change',()=>{weight.setProduct(product.value);estimate();updateWeight();});
     quantity.addEventListener('input',estimate);
-    remove.addEventListener('click',()=>{
-      if(lines.length===1)return;
-      lines.splice(lines.indexOf(line),1);
-      row.remove();
-      lines[0].remove.disabled=lines.length===1;
-      estimate();updateWeight();
-    });
-    for(const entry of lines) entry.remove.disabled=lines.length===1;
+    remove.addEventListener('click',()=>{lines.splice(lines.indexOf(line),1);row.remove();estimate();updateWeight();});
     estimate();updateWeight();
+    return line;
   };
-  addLine();
+  // Add a product, or add to its quantity when it is already in the order.
+  const addProduct=(p,qty=1)=>{
+    const found=lines.find(l=>idEq(l.product.value,p.id));
+    if(found){const cur=Number(String(found.quantity.value).replace(',','.'))||0;found.quantity.value=String(Math.round((cur+qty)*1000)/1000);estimate();found.row.classList.remove('flash');void found.row.offsetWidth;found.row.classList.add('flash');return found;}
+    const line=addLine({product_id:p.id,quantity:qty});line.row.classList.add('flash');return line;
+  };
   cust.addEventListener('change',estimate);
-  const addItem=el('button',{type:'button'},t('+ Producto','+ Product'));
-  addItem.addEventListener('click',()=>addLine());
+  const counts=new Map();for(const it of orderItems)counts.set(String(it.product_id),(counts.get(String(it.product_id))??0)+1);
+  const favorites=[...activeProducts].sort((a,b)=>(counts.get(String(b.id))??0)-(counts.get(String(a.id))??0)).slice(0,8);
+  const quick=productQuickBar(ctx,activeProducts.map(p=>({...p,priceLabel:cash(p.price??p.base_price??0)})),favorites,p=>addProduct(p));
+  const modeBox=el('div',{class:'mode-toggle',role:'group','aria-label':t('Tipo de entrega','Delivery method')},
+    ...['same_day','warehouse'].map(v=>{const b=el('button',{type:'button','data-mode':v},v==='same_day'?'🚚 '+t('Entrega hoy','Deliver today'):'🏬 '+t('Enviar a bodega','Send to warehouse'));
+      b.addEventListener('click',()=>{mode.value=v;paintMode();});return b;}));
+  const paintMode=()=>modeBox.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode.value));
+  mode.hidden=true;mode.addEventListener('change',paintMode);
+  if(role==='vendedor'&&!mode.value){mode.value='same_day';}
+  paintMode();
+  const voiceCustomers=customers.map(c=>({id:customerNumber(c),name:c.Nombre_cliente??''})).filter(c=>c.id);
+  const voice=voiceButton(ctx,(text,live)=>{
+    const r=parseVoice(text,voiceCustomers,activeProducts);
+    if(r.customer)customerPicker.set(r.customer.id);
+    for(const it of r.items)addProduct(it.product,it.quantity);
+    if(r.mode){mode.value=r.mode;paintMode();}
+    const parts=[];
+    if(r.customer)parts.push('👤 '+r.customer.name);
+    if(r.items.length)parts.push('🧾 '+r.items.map(i=>i.quantity+' '+i.product.name).join(', '));
+    if(r.mode)parts.push(r.mode==='same_day'?'🚚 '+t('Entrega hoy','Deliver today'):'🏬 '+t('Bodega','Warehouse'));
+    live.textContent=(parts.length?t('Entendí: ','Got it: ')+parts.join(' · '):t('No entendí el pedido. Intenta otra vez, despacio.','I did not understand. Try again, slowly.'))
+      +(r.unknown.length?' — '+t('No encontré: ','Not found: ')+r.unknown.join(', '):'');
+  });
   const credits=role==='admin'?creditForm(ctx,u,products):null;
   let createKey=uuid(),draft=null,busyDraft=false,finalizeUnconfirmed=false;
   const reviewBox=el('div',{'aria-live':'polite'});
@@ -358,10 +398,10 @@ async function orders(ctx,host,u) {
   const noConnection=()=>new Error(t('Conéctate para guardar o finalizar el borrador.','Connect to save or finalize the draft.'));
   function resetLineItems(items=[]){
     itemArea.replaceChildren();lines.length=0;
-    if(items.length)items.forEach(addLine);else addLine();
+    items.forEach(item=>addLine(item));estimate();
   }
   function restoreDraft(){
-    customerPicker.set(draft.customer_id);mode.value=draft.mode;notes.value=draft.notes??'';
+    customerPicker.set(draft.customer_id);mode.value=draft.mode;mode.dispatchEvent(new Event('change'));notes.value=draft.notes??'';
     resetLineItems(draft.items);credits?.restore(draft.credits??[]);estimate();updateWeight();reviewBox.replaceChildren();create.hidden=false;
   }
   function saveArgs(values){
@@ -393,7 +433,7 @@ async function orders(ctx,host,u) {
       if(busyDraft||finalizeUnconfirmed||!globalThis.confirm?.(t('¿Descartar este borrador? No se creará una factura.','Discard this draft? No invoice will be created.')))return;
       if(!isOnline())throw noConnection();
       await db.rpc('lc_discard_order_draft',{p_draft_id:draft.id,p_expected_revision:draft.revision});
-      draft=null;createKey=uuid();customerPicker.clear();mode.value='';notes.value='';resetLineItems();credits?.restore();reviewBox.replaceChildren();create.hidden=false;
+      draft=null;createKey=uuid();customerPicker.clear();mode.value=role==='vendedor'?'same_day':'';mode.dispatchEvent(new Event('change'));notes.value='';resetLineItems();credits?.restore();reviewBox.replaceChildren();create.hidden=false;
     },{refresh:false});
     if(draft.unavailable){
       reviewBox.replaceChildren(el('p',{},t('Ya no tienes acceso al cliente de este borrador. Puedes descartarlo sin crear una factura.','You no longer have access to this draft’s customer. You can discard it without creating an invoice.')),discard);
@@ -421,7 +461,7 @@ async function orders(ctx,host,u) {
           await db.rpc('lc_finalize_order_draft',base);
         if(!invoiceNumber(result?.invoice_number))throw new Error('unconfirmed_invoice');
         draft=null;createKey=uuid();finalizeUnconfirmed=false;
-        customerPicker.clear();mode.value='';notes.value='';resetLineItems();credits?.restore();
+        customerPicker.clear();mode.value=role==='vendedor'?'same_day':'';mode.dispatchEvent(new Event('change'));notes.value='';resetLineItems();credits?.restore();
         reviewBox.replaceChildren(el('p',{class:'notice'},t('Factura creada: #','Invoice created: #')+result.invoice_number));
         ctx.notify(t('Factura creada: #','Invoice created: #')+result.invoice_number);
         create.hidden=false;await ctx.refresh();
@@ -454,8 +494,13 @@ async function orders(ctx,host,u) {
       el('p',{class:'ops-estimate'},t('Total para revisar: ','Total to review: ')+cash((Math.round(Number(draft.subtotal)*100)-creditTotal)/100)),
       el('div',{class:'ops-actions'},change,requote,discard,finalize)));
   }
-  const create=form([customerPicker.node,itemArea,addItem,...(credits?[credits.editor]:[]),weightPreview,preview,field(t('Tipo de entrega','Delivery method'),mode),modeHelp,field(t('Nota','Note'),notes)],t('Guardar borrador y revisar','Save draft and review'),async()=>{
+  const create=form([voice.node,customerPicker.node,
+      el('div',{class:'lines-block'},el('span',{class:'cust-title'},t('Productos','Products')),quick.node,itemArea,emptyLines),
+      ...(credits?[credits.editor]:[]),weightPreview,
+      el('div',{class:'mode-block'},el('span',{class:'cust-title'},t('Tipo de entrega','Delivery method')),modeBox,mode,modeHelp),
+      field(t('Nota (opcional)','Note (optional)'),notes),totalBar],t('Guardar y revisar factura','Save and review invoice'),async()=>{
     if(!customers.some(c=>customerNumber(c)===cust.value))throw new Error(t('Selecciona un cliente de la lista.','Select a customer from the list.'));
+    if(!lines.length)throw new Error(t('Agrega al menos un producto.','Add at least one product.'));
     if(!['same_day','warehouse'].includes(mode.value))throw new Error(t('Selecciona el tipo de entrega.','Select a delivery method.'));
     if(create.hidden||busyDraft)return;
     const payload={p_customer_id:customerIdArg(cust.value),p_delivery_mode:mode.value,p_items:lines.map(({product,quantity,weight})=>{
@@ -468,7 +513,7 @@ async function orders(ctx,host,u) {
       if(!ctx.submitQueued||(credits&&credits.values().length))throw noConnection();
       const res=await ctx.submitQueued('lc_create_order',payload);
       if(!res?.queued)throw noConnection();
-      createKey=uuid();customerPicker.clear();mode.value='';notes.value='';resetLineItems();
+      createKey=uuid();customerPicker.clear();mode.value=role==='vendedor'?'same_day':'';mode.dispatchEvent(new Event('change'));notes.value='';resetLineItems();
       reviewBox.replaceChildren(el('p',{class:'notice'},'📴 '+t('Pedido guardado en el teléfono. Se enviará y se creará la factura solo cuando vuelva la señal.','Order saved on the phone. It will be sent and invoiced automatically when the signal returns.')));
       ctx.notify(t('Pedido guardado sin conexión.','Order saved offline.'));
       return;
