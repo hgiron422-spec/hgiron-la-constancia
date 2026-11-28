@@ -111,6 +111,8 @@ function remainingPaymentForm(ctx,u,row,state){
   const reference=node('text',{maxlength:'120'});
   const refField=field(t('Referencia de cheque o Zelle','Check or Zelle reference'),reference);
   refField.hidden=true;
+  const bankInput=node('text',{maxlength:'80'});
+  const bankField=field(t('Banco del cheque','Check bank'),bankInput);bankField.hidden=true;
   const hint=el('p',{class:'muted'},t('Úsalo solo si recibiste el saldo completo.','Use this only if you received the entire balance.'));
   const message=el('p',{class:'notice',role:'status',hidden:true});
   const submit=el('button',{type:'submit',class:'ops-primary'},t('Registrar ','Record ')+cash(state.remaining/100));
@@ -121,9 +123,10 @@ function remainingPaymentForm(ctx,u,row,state){
     reference.required=method.value==='check'||method.value==='zelle';
     refField.hidden=!reference.required;
     if(!reference.required)reference.value='';
+    bankInput.required=method.value==='check';bankField.hidden=!bankInput.required;if(!bankInput.required)bankInput.value='';
   });
   let fingerprint=null,requestId=null,busy=false,ambiguous=false;
-  const editor=el('form',{class:'ops-payment-editor stack'},hint,field(t('Método recibido','Method received'),method),refField,submit,message);
+  const editor=el('form',{class:'ops-payment-editor stack'},hint,field(t('Método recibido','Method received'),method),refField,bankField,submit,message);
   editor.addEventListener('submit',async evt=>{
     evt.preventDefault();
     if(busy||!editor.reportValidity()||!['cash','check','zelle'].includes(method.value))return;
@@ -143,7 +146,7 @@ function remainingPaymentForm(ctx,u,row,state){
     busy=true;submit.disabled=true;method.disabled=true;reference.disabled=true;
     let canRetry=true;
     try{
-      await recordRemainingPayment(db,{orderId:row.id,expectedCents:state.remaining,method:method.value,reference:ref,requestId});
+      await recordRemainingPayment(db,{orderId:row.id,expectedCents:state.remaining,method:method.value,reference:ref,requestId,bank:method.value==='check'?bankInput.value.trim():''});
       canRetry=false;
       const success=noncash?t('Cobro registrado. Ahora falta verificarlo en Cobros.','Payment recorded. It still needs verification in Payments.'):t('Pago registrado.','Payment recorded.');
       statusText(success);ctx.notify(success);ctx.refresh();
@@ -907,7 +910,13 @@ async function payments(ctx,host,u) {
   const amount=node('number',{required:true,min:'.01',step:'.01',inputmode:'decimal'});
   const method=pick(['cash','check','zelle'].map(k=>[k,status(k)]),{required:true});
   const ref=node('text',{maxlength:'120'});
-  method.addEventListener('change',()=>{ref.required=method.value!=='cash';});
+  const bank=node('text',{maxlength:'80'});
+  const refLabelField=field(t('Referencia de cheque o Zelle','Check or Zelle reference'),ref);
+  const bankField=field(t('Banco del cheque','Check bank'),bank);bankField.hidden=true;
+  method.addEventListener('change',()=>{
+    ref.required=method.value!=='cash';bank.required=method.value==='check';bankField.hidden=!bank.required;if(!bank.required)bank.value='';
+    const label=refLabelField.querySelector('label,span');if(label&&label.firstChild)label.firstChild.textContent=method.value==='check'?t('Número de cheque','Check number'):method.value==='zelle'?t('Referencia de Zelle','Zelle reference'):t('Referencia de cheque o Zelle','Check or Zelle reference');
+  });
   const balance=el('p',{class:'ops-estimate','aria-live':'polite'});
   order.addEventListener('change',()=>{
     const selected=orders.find(o=>idEq(o.id,order.value));
@@ -919,9 +928,9 @@ async function payments(ctx,host,u) {
         t('Saldo tras pagos verificados: ','Balance after verified payments: ')+cash(data.afterVerified/100));
   });
   let payKey=uuid();
-  const save=form([field(t('Pedido','Order'),order),balance,field(t('Monto USD','Amount USD'),amount),field(t('Forma de pago','Payment method'),method),field(t('Referencia de cheque o Zelle','Check or Zelle reference'),ref)],t('Registrar cobro','Record payment'),async()=>{
+  const save=form([field(t('Pedido','Order'),order),balance,field(t('Monto USD','Amount USD'),amount),field(t('Forma de pago','Payment method'),method),refLabelField,bankField],t('Registrar cobro','Record payment'),async()=>{
     if(typeof navigator!=='undefined'&&navigator.onLine===false)throw new Error(t('Conéctate para registrar cobros. No se guardan sin conexión.','Connect to record payments. Payments are not stored offline.'));
-    const r=await db.rpc('lc_record_payment',{p_order_id:Number(order.value),p_amount:Number(amount.value),p_method:method.value,p_reference:ref.value.trim()||null,p_request_id:payKey});
+    const r=await db.rpc('lc_record_payment',{p_order_id:Number(order.value),p_amount:Number(amount.value),p_method:method.value,p_reference:ref.value.trim()||null,p_request_id:payKey,p_bank:method.value==='check'?bank.value.trim():''});
     payKey=uuid();
     return r;
   });

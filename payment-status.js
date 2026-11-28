@@ -61,7 +61,7 @@ export function paymentFilter(state,value){
   return !value||(value==='outstanding'?['pending','review'].includes(state.kind):
     value==='settled'?['paid','creditSettled','noBalance'].includes(state.kind):state.kind===value);
 }
-export async function recordRemainingPayment(db,{orderId,expectedCents,method,reference='',requestId}){
+export async function recordRemainingPayment(db,{orderId,expectedCents,method,reference='',requestId,bank=''}){
   if(typeof navigator!=='undefined'&&navigator.onLine===false)throw Object.assign(new Error('offline'),{reason:'offline'});
   const id=idOf(orderId);
   if(!id||!Number.isSafeInteger(expectedCents)||expectedCents<=0||!['cash','check','zelle'].includes(method)||!requestId||
@@ -75,5 +75,5 @@ export async function recordRemainingPayment(db,{orderId,expectedCents,method,re
   if(fresh.kind==='review')throw Object.assign(new Error('review'),{reason:'review'});
   if(fresh.kind==='unknown')throw Object.assign(new Error('unknown'),{reason:'unknown'});
   if(fresh.kind!=='pending'||fresh.remaining!==expectedCents)throw Object.assign(new Error('changed'),{reason:'changed'});
-  return db.rpc('lc_record_payment',{p_order_id:id,p_amount:expectedCents/100,p_method:method,p_reference:method==='cash'?'':reference.trim(),p_request_id:requestId});
+  return db.rpc('lc_record_payment',{p_order_id:id,p_amount:expectedCents/100,p_method:method,p_reference:method==='cash'?'':reference.trim(),p_request_id:requestId,p_bank:method==='check'?String(bank??'').trim():''});
 }
