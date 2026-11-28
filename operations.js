@@ -407,7 +407,11 @@ async function orders(ctx,host,u) {
   const dOrder=pick(rows.filter(o=>o.status==='pending').map(o=>[o.id,orderLabel(o)]),{required:true,placeholder:t('Seleccionar pedido','Select order')});
   const dAmount=node('number',{required:true,min:'.01',step:'.01',inputmode:'decimal'});
   const dReason=node('text',{required:true,maxlength:'300'});
-  const discountForm=form([field(t('Pedido','Order'),dOrder),field(t('Descuento USD','Discount USD'),dAmount),field(t('Motivo','Reason'),dReason)],t('Solicitar descuento','Request discount'),()=>db.rpc('lc_request_discount',{p_order_id:Number(dOrder.value),p_amount:Number(dAmount.value),p_reason:dReason.value.trim()}));
+  const myLimit=role==='vendedor'?(await db.list('lc_seller_discount_limits',{select:'max_percent,max_amount'}).catch(()=>[]))?.[0]:null;
+  const limitNote=role==='vendedor'?el('p',{class:'muted'},myLimit&&Number(myLimit.max_percent)>0
+    ?t('Tu límite: hasta ','Your limit: up to ')+Number(myLimit.max_percent)+'%'+(myLimit.max_amount!=null?t(' y máximo ',' and at most ')+cash(myLimit.max_amount):'')+t(' por pedido. Dentro del límite se aprueba solo; si pides más, lo aprueba el administrador.',' per order. Within the limit it is approved automatically; above it, the administrator approves.')
+    :t('Todos tus descuentos los aprueba el administrador.','All your discounts are approved by the administrator.')):null;
+  const discountForm=form([...(limitNote?[limitNote]:[]),field(t('Pedido','Order'),dOrder),field(t('Descuento USD','Discount USD'),dAmount),field(t('Motivo','Reason'),dReason)],t('Solicitar descuento','Request discount'),()=>db.rpc('lc_request_discount',{p_order_id:Number(dOrder.value),p_amount:Number(dAmount.value),p_reason:dReason.value.trim()}));
   const review=discounts.map(d=>[
     '#'+d.order_id,cash(d.amount),d.reason,status(d.status),
     role==='admin'&&d.status==='pending' ? el('div',{class:'ops-actions'},

@@ -87,10 +87,43 @@ export async function mountStaff(ctx,host) {
   const form=el('form',{class:'stack'},
     el('div',{class:'fields'},el('label',{},tr('Correo de la cuenta','Account email'),email),el('label',{},tr('Rol en La Constancia','Role in La Constancia'),role)),
     el('div',{class:'actions'},submit));
+  const limitsList=el('div',{class:'stack'},el('p',{class:'muted'},tr('Cargando…','Loading…')));
+  const limitsPanel=el('section',{class:'panel staff-panel'},el('h2',{},tr('Descuento máximo por vendedor','Maximum discount per salesperson')),
+    el('p',{},tr('Si el vendedor pide un descuento dentro de su límite, se aprueba solo. Si pide más, te llega para aprobar. Sin límite guardado, todo descuento necesita tu aprobación.','Discounts within the salesperson’s limit are approved automatically. Larger ones wait for your approval. With no saved limit, every discount needs your approval.')),
+    limitsList);
+  async function loadLimits(){
+    try{
+      const [sellers,limits]=await Promise.all([ctx.db.rpc('lc_list_staff',{p_role:'vendedor'}),ctx.db.list('lc_seller_discount_limits',{select:'*'})]);
+      const byId=new Map((limits??[]).map(l=>[String(l.seller_id),l]));
+      if(!sellers?.length){limitsList.replaceChildren(el('p',{class:'muted'},tr('Todavía no hay vendedores.','No salespeople yet.')));return;}
+      limitsList.replaceChildren(...sellers.map(s=>{
+        const cur=byId.get(String(s.id));
+        const pct=el('input',{type:'number',min:'0',max:'100',step:'0.01',inputmode:'decimal',value:cur?.max_percent??'',placeholder:'0'});
+        const amt=el('input',{type:'number',min:'0',step:'0.01',inputmode:'decimal',value:cur?.max_amount??'',placeholder:tr('Sin tope','No cap')});
+        const save=el('button',{type:'submit',class:'small primary'},tr('Guardar','Save'));
+        const note=el('span',{class:'muted',role:'status'});
+        const f=el('form',{class:'fields'},el('strong',{},String(s.label??'#'+s.id)),
+          el('label',{},tr('Máximo % del pedido','Max % of order'),pct),el('label',{},tr('Máximo en USD (opcional)','Max USD (optional)'),amt),
+          el('div',{class:'actions'},save,note));
+        f.addEventListener('submit',async e=>{
+          e.preventDefault();save.disabled=true;note.textContent='';
+          try{
+            const p=pct.value.trim()===''?0:Math.round(Number(pct.value)*100)/100, a=amt.value.trim()===''?null:Math.round(Number(amt.value)*100)/100;
+            if(!(p>=0&&p<=100)||(a!==null&&!(a>=0)))throw new Error('invalid');
+            await ctx.db.rpc('lc_set_seller_discount_limit',{p_seller_id:s.id,p_max_percent:p,p_max_amount:a});
+            note.textContent=tr('Guardado.','Saved.');
+          }catch{note.textContent=tr('No se pudo guardar. Revisa los números.','Could not save. Check the numbers.');}
+          finally{save.disabled=false;}
+        });
+        return f;
+      }));
+    }catch{limitsList.replaceChildren(el('p',{class:'notice error'},tr('No se pudieron cargar los límites de descuento.','Could not load discount limits.')));}
+  }
   host.replaceChildren(
     el('section',{class:'panel staff-panel'},el('h2',{},tr('Dar acceso a un compañero','Give a teammate access')),
       el('p',{},tr('Si ya confirmó su cuenta, elige su rol y asígnalo aquí. El sitio también debe estar compartido con esa persona.','If they already confirmed their account, choose and assign their role here. The private site also needs to be shared with them.')),form,status,help),
-    el('section',{class:'panel staff-panel'},el('h2',{},tr('Equipo con rol asignado','Staff with an assigned role')),listStatus,retryList,list)
+    el('section',{class:'panel staff-panel'},el('h2',{},tr('Equipo con rol asignado','Staff with an assigned role')),listStatus,retryList,list),
+    limitsPanel
   );
 
   async function load() {
@@ -134,5 +167,5 @@ export async function mountStaff(ctx,host) {
       else show(tr('No pude verificar si se guardó el rol. Revisa la conexión o vuelve a intentarlo con el mismo correo y rol.','I could not verify whether the role was saved. Check your connection or retry with the same email and role.'),true);
     }finally{busy=false;submit.disabled=false;email.disabled=false;role.disabled=false;}
   });
-  await load();
+  await Promise.all([load(),loadLimits()]);
 }
