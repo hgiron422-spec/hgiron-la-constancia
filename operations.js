@@ -390,7 +390,9 @@ async function orders(ctx,host,u) {
     const cart=catalog.readCart(ctx);
     if(cart.items?.length){
       setTimeout(()=>{
-        for(const it of cart.items){const p=activeProducts.find(x=>idEq(x.id,it.product_id));if(p)addProduct(p,Number(it.quantity)||1);}
+        for(const it of cart.items){const p=activeProducts.find(x=>idEq(x.id,it.product_id));if(!p)continue;
+          if(Array.isArray(it.weights)&&it.weights.length){const line=lines.find(l=>idEq(l.product.value,p.id))??addLine({product_id:p.id,quantity:Number(it.quantity)||1});if(!line.weight.addWeights(it.weights))line.quantity.value=String(it.quantity);}
+          else addProduct(p,Number(it.quantity)||1);}
         catalog.clearCart(ctx);
         const f=itemArea.closest('details');if(f)f.open=true;
         ctx.notify(t('Productos del catálogo listos. Elige el cliente y guarda la factura.','Catalog products are ready. Choose the customer and save the invoice.'));

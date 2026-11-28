@@ -488,3 +488,14 @@ dialog.qty-sheet[open]{display:grid}
 .ops-panel .deliver-btn,.stop-actions .deliver-btn,.deliver-btn{background:var(--ok-soft);border:2px solid var(--ok);color:var(--ok);font-weight:800}
 .ops-panel .deliver-btn:hover,.stop-actions .deliver-btn:hover{background:var(--ok);color:#fff}
 .order-card.delivered{border-color:color-mix(in srgb,var(--ok) 45%,transparent)}
+
+/* Pesos de queso en el catálogo */
+.weight-box{display:grid;gap:.4rem}
+.weight-help{margin:0;font-size:.78rem;text-align:center}
+.weight-chips{display:flex;flex-wrap:wrap;gap:.3rem;justify-content:center}
+.weight-chips:empty{display:none}
+.weight-chip{min-height:32px;padding:.15rem .6rem;border-radius:999px;border:1px solid var(--gold);background:var(--gold-soft);color:var(--gold-ink);font-weight:800;font-size:.82rem;display:inline-flex;gap:.4rem}
+.weight-chip b{color:var(--danger);font-size:.7rem}
+.add-weight{min-height:48px;border-radius:14px;border:2px dashed var(--gold);background:transparent;color:var(--gold-ink);font-weight:900;font-size:1rem}
+.add-weight:not(:disabled):hover{background:var(--gold-soft)}
+.qty-display[data-unit]::after{content:" " attr(data-unit);font-size:1.2rem;color:var(--muted);font-weight:700}

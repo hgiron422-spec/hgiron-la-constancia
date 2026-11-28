@@ -1,6 +1,7 @@
 // Catálogo: el vendedor toca un producto, pone la cantidad y se va armando la factura.
 // Al terminar, "Hacer factura" abre Pedidos con las líneas (y el cliente, si se eligió) ya puestas.
 import {customerSearchText} from './customer-number.js';
+import {isMeasuredCheese} from './measured-weight.js';
 
 const cartKey = ctx => 'lc.cart.' + (ctx.user?.id ?? 'x');
 export function readCart(ctx) {
@@ -48,14 +49,44 @@ export async function mountCatalog(ctx, host) {
 
   // ----- hoja para la cantidad (teclado) -----
   const sheet = el('dialog', {class:'qty-sheet'});
-  let current = null, entry = '';
+  let current = null, entry = '', weights = [], cheese = false;
+  const sumW = () => Math.round(weights.reduce((a, b) => a + b, 0) * 1000) / 1000;
+  const weightList = el('div', {class:'weight-chips'});
+  const addWeight = el('button', {type:'button', class:'add-weight'}, '＋ ' + t('Sumar peso','Add weight'));
+  const weightBox = el('div', {class:'weight-box', hidden:true},
+    el('p', {class:'muted weight-help'}, t('Escribe el peso de cada pieza y toca "＋ Sumar peso". La cantidad es la suma de los pesos.','Type each piece’s weight and tap "＋ Add weight". The quantity is the sum of the weights.')),
+    weightList, addWeight);
+  const drawWeights = () => {
+    weightList.replaceChildren(...weights.map((w, i) => {
+      const chip = el('button', {type:'button', class:'weight-chip', 'aria-label':t('Quitar peso ','Remove weight ') + w}, el('span', {}, (i + 1) + '. ' + qtyFmt.format(w) + ' lb'), el('b', {}, '✕'));
+      chip.addEventListener('click', () => { weights.splice(i, 1); drawWeights(); paint(); });
+      return chip;
+    }));
+  };
+  addWeight.addEventListener('click', () => {
+    const v = Math.round(Number(entry || 0) * 1000) / 1000;
+    if (!(v > 0)) return;
+    weights.push(v); entry = ''; drawWeights(); paint();
+  });
   const shName = el('h3', {}), shPrice = el('p', {class:'muted'}), shQty = el('div', {class:'qty-display'}, '0'), shLine = el('p', {class:'qty-line'});
   const shStock = el('p', {class:'muted qty-stock'});
   const paint = () => {
     shQty.textContent = entry || '0';
-    const q = Number(entry || 0);
-    shLine.textContent = q > 0 ? t('Total de la línea: ','Line total: ') + usd.format(Math.round(q * priceOf(current) * 100) / 100) : t('Escribe la cantidad que quiere el cliente','Enter the quantity the customer wants');
-    addBtn.disabled = !(q > 0);
+    if (cheese) {
+      const pending = Number(entry || 0) > 0 ? Number(entry) : 0;
+      const total = Math.round((sumW() + pending) * 1000) / 1000;
+      shQty.dataset.unit = 'lb';
+      shLine.textContent = weights.length || pending
+        ? (weights.length ? weights.map(w => qtyFmt.format(w)).join(' + ') + (pending ? ' + ' + qtyFmt.format(pending) : '') + ' = ' : '') + qtyFmt.format(total) + ' lb · ' + t('Total: ','Total: ') + usd.format(Math.round(total * priceOf(current) * 100) / 100)
+        : t('Escribe el peso de la primera pieza','Type the weight of the first piece');
+      addWeight.disabled = !(pending > 0);
+      addBtn.disabled = !(total > 0);
+    } else {
+      delete shQty.dataset.unit;
+      const q = Number(entry || 0);
+      shLine.textContent = q > 0 ? t('Total de la línea: ','Line total: ') + usd.format(Math.round(q * priceOf(current) * 100) / 100) : t('Escribe la cantidad que quiere el cliente','Enter the quantity the customer wants');
+      addBtn.disabled = !(q > 0);
+    }
   };
   const press = k => {
     if (k === '⌫') entry = entry.slice(0, -1);
@@ -71,22 +102,27 @@ export async function mountCatalog(ctx, host) {
   const removeBtn = el('button', {type:'button', class:'sheet-remove'}, t('Quitar de la factura','Remove from invoice'));
   const closeBtn = el('button', {type:'button', class:'sheet-close', 'aria-label':t('Cerrar','Close')}, '✕');
   addBtn.addEventListener('click', () => {
-    const q = Math.round(Number(entry || 0) * 1000) / 1000; if (!(q > 0)) return;
+    if (cheese && Number(entry || 0) > 0) { weights.push(Math.round(Number(entry) * 1000) / 1000); entry = ''; }
+    const q = cheese && weights.length ? sumW() : Math.round(Number(entry || 0) * 1000) / 1000; if (!(q > 0)) return;
     const found = cart.items.find(i => String(i.product_id) === String(current.id));
-    if (found) found.quantity = q; else cart.items.push({product_id: String(current.id), quantity: q});
+    const item = {product_id: String(current.id), quantity: q, ...(cheese && weights.length ? {weights: weights.slice()} : {})};
+    if (found) Object.assign(found, item, cheese && weights.length ? {} : {weights: undefined}); else cart.items.push(item);
     sheet.close(); save(); ctx.notify(current.name + ' · ' + qtyFmt.format(q) + ' ' + t('agregado','added'));
   });
   removeBtn.addEventListener('click', () => { cart.items = cart.items.filter(i => String(i.product_id) !== String(current.id)); sheet.close(); save(); });
   closeBtn.addEventListener('click', () => sheet.close());
   sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
   document.addEventListener('keydown', e => { if (!sheet.open) return; if (/^[0-9.]$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('⌫'); else if (e.key === 'Enter') addBtn.click(); });
-  sheet.append(el('div', {class:'sheet-head'}, el('div', {}, shName, shPrice), closeBtn), shStock, shQty, shLine, quick, keys, addBtn, removeBtn);
+  sheet.append(el('div', {class:'sheet-head'}, el('div', {}, shName, shPrice), closeBtn), shStock, shQty, shLine, weightBox, quick, keys, addBtn, removeBtn);
   const open = p => {
     current = p;
     const inCart = cart.items.find(i => String(i.product_id) === String(p.id));
-    entry = inCart ? String(inCart.quantity) : '';
+    cheese = isMeasuredCheese(p.name);
+    weights = cheese ? (inCart?.weights?.slice() ?? []) : [];
+    entry = inCart && !(cheese && weights.length) ? String(inCart.quantity) : '';
+    weightBox.hidden = !cheese; quick.hidden = cheese; drawWeights();
+    shPrice.textContent = usd.format(priceOf(p)) + (cheese ? ' ' + t('por libra','per pound') : ' ' + t('c/u (precio base)','each (base price)'));
     shName.textContent = emojiFor(p.name) + ' ' + p.name;
-    shPrice.textContent = usd.format(priceOf(p)) + ' ' + t('c/u (precio base)','each (base price)');
     const left = truck.get(String(p.id));
     shStock.textContent = left != null ? '🚚 ' + t('En tu camión: ','On your truck: ') + qtyFmt.format(left) : '';
     shStock.hidden = left == null;
@@ -124,8 +160,8 @@ export async function mountCatalog(ctx, host) {
     const total = rows.reduce((a, r) => a + Math.round(r.quantity * priceOf(r.p) * 100) / 100, 0);
     cartList.replaceChildren(...(rows.length ? rows.map(r => {
       const edit = el('button', {type:'button', class:'cart-row'},
-        el('span', {class:'cart-qty'}, qtyFmt.format(r.quantity)),
-        el('span', {class:'cart-name'}, r.p.name, el('small', {class:'muted'}, usd.format(priceOf(r.p)) + ' c/u')),
+        el('span', {class:'cart-qty'}, qtyFmt.format(r.quantity) + (r.weights?.length ? ' lb' : '')),
+        el('span', {class:'cart-name'}, r.p.name, el('small', {class:'muted'}, r.weights?.length ? r.weights.length + ' ' + t('piezas: ','pieces: ') + r.weights.map(w => qtyFmt.format(w)).join(' + ') : usd.format(priceOf(r.p)) + ' c/u')),
         el('strong', {}, usd.format(Math.round(r.quantity * priceOf(r.p) * 100) / 100)));
       edit.addEventListener('click', () => open(r.p));
       return edit;
