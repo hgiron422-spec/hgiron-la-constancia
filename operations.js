@@ -240,6 +240,44 @@ function searchableCustomer(ctx,u,customers){
   const node=el('div',{class:'ops-customer-picker'},el('span',{class:'cust-title'},t('Cliente','Customer')),chosen,el('div',{class:'cust-search'},search),results,hint,select);
   return {select,node,clear(){choose('');search.value='';draw();},set(id){if(byId.has(String(id)))choose(String(id));}};
 }
+// Fast order picker: search by customer, order # or invoice #; tap to choose. Keeps the original <select> (hidden).
+function fastOrderPicker(ctx,u,select,orders,customers,title){
+  const {el}=ctx,{t,cash}=u;
+  const byId=new Map(orders.map(o=>[String(o.id),o]));
+  select.hidden=true;select.tabIndex=-1;select.required=false;
+  const nameOf=o=>customers.find(c=>idEq(c.id,o.customer_id))?.Nombre_cliente??('#'+o.customer_id);
+  const invOf=o=>invoiceNumber(o.invoice_number_text);
+  const text=o=>customerSearchText([nameOf(o),'#'+o.id,invOf(o)?t('factura ','invoice ')+invOf(o):''].join(' '));
+  const search=el('input',{type:'search',autocomplete:'off',enterkeyhint:'search',placeholder:t('Cliente, # de pedido o factura','Customer, order # or invoice'),'aria-label':title});
+  const results=el('div',{class:'cust-results',role:'listbox'}), chosen=el('div',{class:'cust-chosen',hidden:true}), hint=el('p',{class:'muted cust-hint',role:'status'});
+  const box=el('div',{class:'cust-search'},search);
+  const label=o=>[nameOf(o),'#'+o.id+(invOf(o)?' · '+t('Factura ','Invoice ')+invOf(o):''),cash(total(o))];
+  const choose=id=>{
+    select.value=id||'';select.dispatchEvent(new Event('change'));
+    const o=byId.get(String(id));
+    if(o){const [n,meta,amt]=label(o);const change=el('button',{type:'button',class:'small'},t('Cambiar','Change'));
+      change.addEventListener('click',()=>{choose('');search.focus();});
+      chosen.replaceChildren(el('div',{},el('strong',{},n),el('span',{class:'muted'},meta+' · '+amt)),change);
+      chosen.hidden=false;box.hidden=true;results.replaceChildren();hint.textContent='';search.value='';}
+    else{chosen.hidden=true;box.hidden=false;draw();}
+  };
+  const row=o=>{const [n,meta,amt]=label(o);const b=el('button',{type:'button',class:'cust-row',role:'option'},
+      el('strong',{},n),el('span',{class:'muted'},meta+' · '+amt));b.addEventListener('click',()=>choose(String(o.id)));return b;};
+  function draw(){
+    const q=customerSearchText(search.value), options=[...select.options].map(op=>byId.get(op.value)).filter(Boolean);
+    if(!q){const r=options.slice(0,5);results.replaceChildren(...(r.length?[el('p',{class:'cust-label'},t('Más recientes','Most recent')),...r.map(row)]:[]));
+      hint.textContent=options.length?'':t('No hay pedidos disponibles aquí.','No orders available here.');return;}
+    const digits=q.replace(/\D/g,'');
+    const m=options.filter(o=>text(o).includes(q)||(digits&&(String(o.id)===digits||invOf(o)===digits)));
+    results.replaceChildren(...m.slice(0,8).map(row));
+    hint.textContent=!m.length?t('No hay pedidos con eso.','No matching orders.'):m.length>8?t('Mostrando 8 de ','Showing 8 of ')+m.length+t('. Escribe un poco más.','. Type a bit more.'):'';
+  }
+  search.addEventListener('input',draw);
+  search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();results.querySelector('.cust-row')?.click();}});
+  queueMicrotask(()=>select.form?.addEventListener('reset',()=>setTimeout(()=>choose(''),0)));
+  draw();
+  return el('div',{class:'ops-customer-picker'},el('span',{class:'cust-title'},title),chosen,box,results,hint,select);
+}
 function searchableProduct(ctx,u,products){
   const {t}=u;
   return searchableChoice(ctx,u,products.map(p=>({id:String(p.id),name:p.name,label:p.name})),{
@@ -451,7 +489,7 @@ async function orders(ctx,host,u) {
   const limitNote=role==='vendedor'?el('p',{class:'muted'},myLimit&&Number(myLimit.max_percent)>0
     ?t('Tu límite: hasta ','Your limit: up to ')+Number(myLimit.max_percent)+'%'+(myLimit.max_amount!=null?t(' y máximo ',' and at most ')+cash(myLimit.max_amount):'')+t(' por pedido. Dentro del límite se aprueba solo; si pides más, lo aprueba el administrador.',' per order. Within the limit it is approved automatically; above it, the administrator approves.')
     :t('Todos tus descuentos los aprueba el administrador.','All your discounts are approved by the administrator.')):null;
-  const discountForm=form([...(limitNote?[limitNote]:[]),field(t('Pedido','Order'),dOrder),field(t('Descuento USD','Discount USD'),dAmount),field(t('Motivo','Reason'),dReason)],t('Solicitar descuento','Request discount'),()=>db.rpc('lc_request_discount',{p_order_id:Number(dOrder.value),p_amount:Number(dAmount.value),p_reason:dReason.value.trim()}));
+  const discountForm=form([...(limitNote?[limitNote]:[]),fastOrderPicker(ctx,u,dOrder,rows,customers,t('Pedido','Order')),field(t('Descuento USD','Discount USD'),dAmount),field(t('Motivo','Reason'),dReason)],t('Solicitar descuento','Request discount'),()=>db.rpc('lc_request_discount',{p_order_id:Number(dOrder.value),p_amount:Number(dAmount.value),p_reason:dReason.value.trim()}));
   const review=discounts.map(d=>[
     '#'+d.order_id,cash(d.amount),d.reason,status(d.status),
     role==='admin'&&d.status==='pending' ? el('div',{class:'ops-actions'},
@@ -469,7 +507,7 @@ async function orders(ctx,host,u) {
   const returnedResolution=pick([['exchange',t('Cambio','Exchange')],['credit',t('Crédito a factura','Invoice credit')]],{required:true});
   const returnedReason=node('text',{required:true,maxlength:'800'});
   const returnLabel=k=>k==='exchange'?t('Cambio','Exchange'):t('Crédito a factura','Invoice credit');
-  const returnForm=form([field(t('Pedido entregado','Delivered order'),returnedOrder),field(t('Producto','Product'),returnedProduct),field(t('Cantidad devuelta','Quantity returned'),returnedQty),field(t('Resolución','Resolution'),returnedResolution),field(t('Motivo','Reason'),returnedReason)],t('Registrar devolución','Record return'),()=>db.rpc('lc_record_return',{p_order_id:Number(returnedOrder.value),p_product_id:Number(returnedProduct.value),p_quantity:readDecimalQuantity(returnedQty.value,t),p_resolution:returnedResolution.value,p_reason:returnedReason.value.trim()}));
+  const returnForm=form([fastOrderPicker(ctx,u,returnedOrder,rows,customers,t('Pedido entregado','Delivered order')),field(t('Producto','Product'),returnedProduct),field(t('Cantidad devuelta','Quantity returned'),returnedQty),field(t('Resolución','Resolution'),returnedResolution),field(t('Motivo','Reason'),returnedReason)],t('Registrar devolución','Record return'),()=>db.rpc('lc_record_return',{p_order_id:Number(returnedOrder.value),p_product_id:Number(returnedProduct.value),p_quantity:readDecimalQuantity(returnedQty.value,t),p_resolution:returnedResolution.value,p_reason:returnedReason.value.trim()}));
   const stateFor=row=>orderPaymentState(row,evidence.get(String(row.id)));
   const invoiceEvidence=row=>{
     if(['cancelled','canceled'].includes(row.status))return [t('Pedido cancelado. Esta factura no solicita un pago.','Canceled order. This invoice does not request payment.')];
@@ -975,15 +1013,17 @@ async function payments(ctx,host,u) {
   const balance=el('p',{class:'ops-estimate','aria-live':'polite'});
   order.addEventListener('change',()=>{
     const selected=orders.find(o=>idEq(o.id,order.value));
-    if(!selected){balance.textContent='';return;}
+    if(!selected){balance.textContent='';if(amount.value===order.dataset.filled)amount.value='';return;}
     const data=balanceData(selected);
     if(!data){balance.textContent=t('No se pudo comprobar el saldo.','Could not verify the balance.');return;}
+    const payable=data.afterVerified-data.pending;
+    if(!amount.value||amount.value===order.dataset.filled){amount.value=payable>0?(payable/100).toFixed(2):'';order.dataset.filled=amount.value;}
     balance.textContent=t('Créditos: ','Credits: ')+cash(data.credits/100)+' · '+t('Pagos pendientes: ','Pending payments: ')+cash(data.pending/100)+' · '+
       (data.afterVerified<0?t('Saldo a favor (requiere revisión): ','Credit balance (review required): ')+cash(-data.afterVerified/100):
         t('Saldo tras pagos verificados: ','Balance after verified payments: ')+cash(data.afterVerified/100));
   });
   let payKey=uuid();
-  const save=form([field(t('Pedido','Order'),order),balance,field(t('Monto USD','Amount USD'),amount),field(t('Forma de pago','Payment method'),method),refLabelField,bankField],t('Registrar cobro','Record payment'),async()=>{
+  const save=form([fastOrderPicker(ctx,u,order,orders,customers,t('Pedido','Order')),balance,field(t('Monto USD','Amount USD'),amount),field(t('Forma de pago','Payment method'),method),refLabelField,bankField],t('Registrar cobro','Record payment'),async()=>{
     if(typeof navigator!=='undefined'&&navigator.onLine===false)throw new Error(t('Conéctate para registrar cobros. No se guardan sin conexión.','Connect to record payments. Payments are not stored offline.'));
     const r=await db.rpc('lc_record_payment',{p_order_id:Number(order.value),p_amount:Number(amount.value),p_method:method.value,p_reference:ref.value.trim()||null,p_request_id:payKey,p_bank:method.value==='check'?bank.value.trim():''});
     payKey=uuid();
