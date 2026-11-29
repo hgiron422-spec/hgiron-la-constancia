@@ -325,6 +325,7 @@ async function orders(ctx,host,u) {
   const activeProducts=products.filter(p=>p.active!==false);
   const archivedOrderError=()=>new Error(t('Ese producto está archivado. Actualiza Pedidos y elige un producto activo.','That product is archived. Refresh Orders and select an active product.'));
   const unitPriceOf=id=>{const p=products.find(row=>idEq(row.id,id));const custom=prices.find(row=>idEq(row.product_id,id)&&idEq(row.customer_id,cust.value));return custom?.price ?? p?.price ?? p?.base_price ?? 0;};
+  let persistInvoice=()=>{}, forgetInvoice=()=>{};
   const totalBar=el('div',{class:'order-totalbar'});
   const estimate=()=>{
     let value=0;
@@ -337,6 +338,7 @@ async function orders(ctx,host,u) {
     preview.textContent=t('Subtotal estimado: ','Estimated subtotal: ')+cash(value/100);
     totalBar.replaceChildren(el('span',{},lines.length+' '+(lines.length===1?t('producto','product'):t('productos','products'))),el('strong',{},cash(value/100)));
     emptyLines.hidden=lines.length>0;
+    persistInvoice();
   };
   const emptyLines=el('p',{class:'muted lines-empty'},t('Agrega productos con el buscador, con los atajos o dictando por voz 🎤.','Add products with the search, the shortcuts or by voice 🎤.'));
   const addLine=(saved=null)=>{
@@ -391,21 +393,44 @@ async function orders(ctx,host,u) {
   mode.hidden=true;mode.required=false;mode.addEventListener('change',paintMode);
   if(!mode.value){mode.value='same_day';}
   paintMode();
-  // Lines coming from the Catalog.
+  // The invoice in progress lives on the phone (shared with the Catalog) until it is saved.
+  let persistOn=false, persistTimer=null, catalogMod=null;
+  const workingInvoice=()=>({
+    customerId:cust.value||null, mode:mode.value||'same_day', notes:notes.value||'',
+    items:lines.filter(l=>l.product.value).map(l=>{
+      let w=null;try{w=l.weight.read();}catch{}
+      const q=Number(String(l.quantity.value).replace(',','.'))||0;
+      return {product_id:String(l.product.value),quantity:q,...(w&&w.milli.length?{weights:w.milli.map(n=>n/1000)}:{})};
+    })
+  });
+  persistInvoice=()=>{
+    if(!persistOn||!catalogMod)return;
+    clearTimeout(persistTimer);
+    persistTimer=setTimeout(()=>{const w=workingInvoice();if(w.items.length||w.customerId)catalogMod.writeCart(ctx,w);else catalogMod.clearCart(ctx);},150);
+  };
+  forgetInvoice=()=>{clearTimeout(persistTimer);catalogMod?.clearCart(ctx);};
   if(selling){
-    const catalog=await import('./catalog.js');
-    const cart=catalog.readCart(ctx);
-    if(cart.items?.length){
-      setTimeout(()=>{
+    catalogMod=await import('./catalog.js');
+    const cart=catalogMod.readCart(ctx);
+    setTimeout(()=>{
+      if(!create.hidden&&cart.items?.length){
         for(const it of cart.items){const p=activeProducts.find(x=>idEq(x.id,it.product_id));if(!p)continue;
           if(Array.isArray(it.weights)&&it.weights.length){const line=lines.find(l=>idEq(l.product.value,p.id))??addLine({product_id:p.id,quantity:Number(it.quantity)||1});if(!line.weight.addWeights(it.weights))line.quantity.value=String(it.quantity);}
-          else addProduct(p,Number(it.quantity)||1);}
-        catalog.clearCart(ctx);
+          else{const line=lines.find(l=>idEq(l.product.value,p.id))??addLine({product_id:p.id,quantity:Number(it.quantity)||1});line.quantity.value=String(Number(it.quantity)||1);}
+        }
+        if(cart.customerId&&!ctx.sectionOptions?.customerId)customerPicker.set(cart.customerId);
+        if(cart.mode){mode.value=cart.mode;paintMode();}
+        if(cart.notes&&!notes.value)notes.value=cart.notes;
+        estimate();
         const f=itemArea.closest('details');if(f)f.open=true;
-        ctx.notify(t('Productos del catálogo listos. Elige el cliente y guarda la factura.','Catalog products are ready. Choose the customer and save the invoice.'));
+        ctx.notify(t('Tu factura en formación sigue aquí. Elige el cliente y guárdala cuando esté lista.','Your invoice in progress is still here. Choose the customer and save it when ready.'));
         customerPicker.node.scrollIntoView({behavior:'smooth',block:'center'});
-      },300);
-    }
+      }
+      persistOn=true;persistInvoice();
+    },300);
+    cust.addEventListener('change',()=>persistInvoice());
+    mode.addEventListener('change',()=>persistInvoice());
+    notes.addEventListener('input',()=>persistInvoice());
   }
   const voiceCustomers=customers.map(c=>({id:customerNumber(c),name:c.Nombre_cliente??''})).filter(c=>c.id);
   const voice=voiceButton(ctx,(text,live)=>{
@@ -548,6 +573,7 @@ async function orders(ctx,host,u) {
       if(!ctx.submitQueued||(credits&&credits.values().length))throw noConnection();
       const res=await ctx.submitQueued('lc_create_order',payload);
       if(!res?.queued)throw noConnection();
+      forgetInvoice();
       createKey=uuid();customerPicker.clear();mode.value='same_day';mode.dispatchEvent(new Event('change'));notes.value='';resetLineItems();
       reviewBox.replaceChildren(el('p',{class:'notice'},'📴 '+t('Pedido guardado en el teléfono. Se enviará y se creará la factura solo cuando vuelva la señal.','Order saved on the phone. It will be sent and invoiced automatically when the signal returns.')));
       ctx.notify(t('Pedido guardado sin conexión.','Order saved offline.'));
@@ -555,6 +581,7 @@ async function orders(ctx,host,u) {
     }
     try{
       draft=validateDraft(await saveDraft({customerId:payload.p_customer_id,mode:payload.p_delivery_mode,items:payload.p_items,notes:payload.p_notes,credits:credits?.values()}));
+      forgetInvoice();
     }catch(error){
       if(orderFailureReason(error)==='product-archived')throw archivedOrderError();
       if(error.code==='40001')throw new Error(t('Ya existe un borrador guardado o cambió en otra pantalla. Vuelve a abrir Pedidos para revisarlo.','A draft already exists or changed on another screen. Reopen Orders to review it.'));
