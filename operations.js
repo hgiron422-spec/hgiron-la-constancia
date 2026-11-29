@@ -394,9 +394,11 @@ async function orders(ctx,host,u) {
   if(!mode.value){mode.value='same_day';}
   paintMode();
   // The invoice in progress lives on the phone (shared with the Catalog) until it is saved.
-  let persistOn=false, persistTimer=null, catalogMod=null;
+  let persistOn=false, persistTimer=null, catalogMod=null, applyCart=null;
   const workingInvoice=()=>({
     customerId:cust.value||null, mode:mode.value||'same_day', notes:notes.value||'',
+    // When the form is editing a saved draft, the cart already contains that draft's lines.
+    baseDraft:draft&&!create.hidden?{id:draft.id,revision:draft.revision}:null,
     items:lines.filter(l=>l.product.value).map(l=>{
       let w=null;try{w=l.weight.read();}catch{}
       const q=Number(String(l.quantity.value).replace(',','.'))||0;
@@ -412,22 +414,36 @@ async function orders(ctx,host,u) {
   if(selling){
     catalogMod=await import('./catalog.js');
     const cart=catalogMod.readCart(ctx);
-    setTimeout(()=>{
-      if(!create.hidden&&cart.items?.length){
-        for(const it of cart.items){const p=activeProducts.find(x=>idEq(x.id,it.product_id));if(!p)continue;
-          if(Array.isArray(it.weights)&&it.weights.length){const line=lines.find(l=>idEq(l.product.value,p.id))??addLine({product_id:p.id,quantity:Number(it.quantity)||1});if(!line.weight.addWeights(it.weights))line.quantity.value=String(it.quantity);}
-          else{const line=lines.find(l=>idEq(l.product.value,p.id))??addLine({product_id:p.id,quantity:Number(it.quantity)||1});line.quantity.value=String(Number(it.quantity)||1);}
+    applyCart=()=>{
+      const putLine=(p,it,merge)=>{
+        const q=Number(it.quantity)||1, existing=lines.find(l=>idEq(l.product.value,p.id));
+        if(Array.isArray(it.weights)&&it.weights.length){
+          const line=existing??addLine({product_id:p.id,quantity:q});
+          if(!line.weight.addWeights(it.weights)){if(existing&&merge)addProduct(p,q);else line.quantity.value=String(q);}
+          line.row.classList.add('flash');
+        }else if(existing&&merge)addProduct(p,q);
+        else{const line=existing??addLine({product_id:p.id,quantity:q});line.quantity.value=String(q);}
+      };
+      if(cart.items?.length&&(!create.hidden||draft)){
+        let merged=false;
+        if(draft&&create.hidden){
+          const same=cart.baseDraft&&cart.baseDraft.id===draft.id&&cart.baseDraft.revision===draft.revision;
+          restoreDraft();
+          if(same)resetLineItems([]);else merged=true;
         }
-        if(cart.customerId&&!ctx.sectionOptions?.customerId)customerPicker.set(cart.customerId);
-        if(cart.mode){mode.value=cart.mode;paintMode();}
+        for(const it of cart.items){const p=activeProducts.find(x=>idEq(x.id,it.product_id));if(p)putLine(p,it,merged);}
+        if(cart.customerId&&!ctx.sectionOptions?.customerId&&!merged)customerPicker.set(cart.customerId);
+        if(cart.mode&&!merged){mode.value=cart.mode;paintMode();}
         if(cart.notes&&!notes.value)notes.value=cart.notes;
         estimate();
         const f=itemArea.closest('details');if(f)f.open=true;
-        ctx.notify(t('Tu factura en formación sigue aquí. Elige el cliente y guárdala cuando esté lista.','Your invoice in progress is still here. Choose the customer and save it when ready.'));
-        customerPicker.node.scrollIntoView({behavior:'smooth',block:'center'});
+        ctx.notify(merged
+          ?t('Se agregaron los productos del catálogo a tu borrador. Toca "Guardar y revisar factura" para actualizarlo.','Catalog products were added to your draft. Tap "Save and review invoice" to update it.')
+          :t('Tu factura en formación sigue aquí. Elige el cliente y guárdala cuando esté lista.','Your invoice in progress is still here. Choose the customer and save it when ready.'));
+        itemArea.scrollIntoView({behavior:'smooth',block:'center'});
       }
       persistOn=true;persistInvoice();
-    },300);
+    };
     cust.addEventListener('change',()=>persistInvoice());
     mode.addEventListener('change',()=>persistInvoice());
     notes.addEventListener('input',()=>persistInvoice());
@@ -755,6 +771,8 @@ async function orders(ctx,host,u) {
     ...(selling?[fold(t('Descuentos','Discounts'),discounts.filter(d=>d.status==='pending').length?discounts.filter(d=>d.status==='pending').length+t(' por aprobar',' pending'):'',discountForm,table([t('Pedido','Order'),t('Monto','Amount'),t('Motivo','Reason'),t('Estado','Status'),t('Acción','Action')],review)),
     fold(t('Devoluciones y créditos','Returns and credits'),returns.length?String(returns.length):'',...(role==='admin'?[returnForm]:[]),table([t('Pedido','Order'),t('Producto','Product'),t('Cantidad','Quantity'),t('Resolución','Resolution'),t('Crédito','Credit')],returns.map(r=>['#'+r.order_id,productName(products,r.product_id),r.quantity,returnLabel(r.resolution),cash(r.credit_amount??r.credit??0)])))]:[]));
 
+  // Load the invoice in progress only after the saved draft (if any) is known and the panel is on screen.
+  if(applyCart)setTimeout(applyCart,0);
 }
 
 function productCostEditor(ctx,u,products,pEdit,onCostsChanged) {
