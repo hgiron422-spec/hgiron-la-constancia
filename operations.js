@@ -488,6 +488,8 @@ async function orders(ctx,host,u) {
     return row;
   }
   function showDraft(){
+    // Never leave a saved draft hidden inside the folded "Nuevo pedido" panel.
+    setTimeout(()=>{const f=reviewBox.closest('details');if(f){f.open=true;f.classList.add('has-draft');}reviewBox.scrollIntoView({behavior:'smooth',block:'start'});},0);
     create.hidden=true;
     const discard=button(t('Descartar borrador','Discard draft'),async()=>{
       if(busyDraft||finalizeUnconfirmed||!globalThis.confirm?.(t('¿Descartar este borrador? No se creará una factura.','Discard this draft? No invoice will be created.')))return;
@@ -744,6 +746,7 @@ async function orders(ctx,host,u) {
   paymentSelect.addEventListener('change',()=>{showCount=8;renderRecentOrders();});
   renderRecentOrders();
   const newOrder=selling?fold('＋ '+t('Nuevo pedido','New order'),'',create,reviewBox):null;
+  if(newOrder&&draft){newOrder.open=true;}
   if(newOrder&&role==='vendedor')newOrder.open=true;
   host.append(...(newOrder?[newOrder]:[]),
     ...(orderEditor?[orderEditor.host]:[]),
