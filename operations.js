@@ -537,7 +537,7 @@ async function orders(ctx,host,u) {
     if(!customers.some(c=>customerNumber(c)===cust.value))throw new Error(t('Selecciona un cliente de la lista.','Select a customer from the list.'));
     if(!lines.length)throw new Error(t('Agrega al menos un producto.','Add at least one product.'));
     if(!['same_day','warehouse'].includes(mode.value))throw new Error(t('Selecciona el tipo de entrega.','Select a delivery method.'));
-    if(create.hidden||busyDraft)return;
+    if(create.hidden||busyDraft)throw new Error(t('Hay un borrador abierto o guardándose. Revisa el borrador de abajo (Cambiar, Volver a cotizar o Descartar) antes de crear otro.','A draft is open or being saved. Review the draft below (Change, Requote or Discard) before creating another.'));
     const payload={p_customer_id:customerIdArg(cust.value),p_delivery_mode:mode.value,p_items:lines.map(({product,quantity,weight})=>{
       weight.setProduct(product.value);
       const measured=weight.read();

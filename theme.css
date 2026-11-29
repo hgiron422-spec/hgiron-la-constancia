@@ -499,3 +499,10 @@ dialog.qty-sheet[open]{display:grid}
 .add-weight{min-height:48px;border-radius:14px;border:2px dashed var(--gold);background:transparent;color:var(--gold-ink);font-weight:900;font-size:1rem}
 .add-weight:not(:disabled):hover{background:var(--gold-soft)}
 .qty-display[data-unit]::after{content:" " attr(data-unit);font-size:1.2rem;color:var(--muted);font-weight:700}
+
+/* Avisos flotantes: siempre visibles aunque estés abajo del formulario */
+#notice.notice{position:fixed;left:50%;bottom:max(1rem,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;width:min(100% - 1.5rem,34rem);margin:0;padding:.85rem 2.6rem .85rem 1rem;border-radius:14px;box-shadow:0 12px 34px rgba(0,0,0,.5);background:var(--surface);border:2px solid var(--gold);color:var(--ink);font-weight:600;animation:toastIn .25s ease;cursor:pointer}
+#notice.notice.error{background:#3a0f19;border-color:var(--danger);color:#ffd9df}
+:root[data-theme="light"] #notice.notice.error{background:#fde8ec;color:#7d1022}
+#notice.notice::after{content:"✕";position:absolute;right:.9rem;top:50%;transform:translateY(-50%);opacity:.6;font-size:.8rem}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}

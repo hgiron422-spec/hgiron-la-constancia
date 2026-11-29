@@ -64,11 +64,15 @@ let statusText=null;
 let loginPending=false, authIssue=null;
 const isOnline=()=>globalThis.navigator?.onLine!==false;
 
+let noticeTimer=null;
 function notify(message,{error=false}={}) {
   statusText=message||null;
   notice.hidden=!statusText;notice.textContent=statusText||'';
   notice.classList.toggle('error',Boolean(error));
+  clearTimeout(noticeTimer);
+  if(statusText&&!error)noticeTimer=setTimeout(()=>{if(notice.textContent===statusText)notify(null);},6000);
 }
+notice.addEventListener('click',()=>notify(null));
 
 function setChrome(){
   document.documentElement.lang=lang;
