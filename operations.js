@@ -87,7 +87,14 @@ function ui(ctx) {
     const out=el('form',{class:'ops-form'},...fields,el('div',{class:'ops-actions'},control));
     out.addEventListener('submit',event=>{
       event.preventDefault();
-      if(out.reportValidity()) void run(control,handler,{refresh});
+      if(out.reportValidity()) { void run(control,handler,{refresh}); return; }
+      // A hidden or folded field cannot show the browser bubble: say what is missing instead of doing nothing.
+      const bad=[...out.elements].find(e=>e.willValidate&&!e.checkValidity());
+      if(bad&&(bad.hidden||bad.offsetParent===null)){
+        const label=bad.closest('label')?.querySelector('span')?.textContent||bad.getAttribute('aria-label')||'';
+        ctx.notify((label?label+': ':'')+(bad.validationMessage||t('Falta completar un dato.','A field is missing.')),{error:true});
+        bad.closest('details')?.setAttribute('open','');
+      }
     });
     return out;
   };
@@ -381,8 +388,8 @@ async function orders(ctx,host,u) {
     ...['same_day','warehouse'].map(v=>{const b=el('button',{type:'button','data-mode':v},v==='same_day'?'🚚 '+t('Entrega hoy','Deliver today'):'🏬 '+t('Enviar a bodega','Send to warehouse'));
       b.addEventListener('click',()=>{mode.value=v;paintMode();});return b;}));
   const paintMode=()=>modeBox.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode.value));
-  mode.hidden=true;mode.addEventListener('change',paintMode);
-  if(role==='vendedor'&&!mode.value){mode.value='same_day';}
+  mode.hidden=true;mode.required=false;mode.addEventListener('change',paintMode);
+  if(!mode.value){mode.value='same_day';}
   paintMode();
   // Lines coming from the Catalog.
   if(selling){
@@ -461,7 +468,7 @@ async function orders(ctx,host,u) {
       if(busyDraft||finalizeUnconfirmed||!globalThis.confirm?.(t('¿Descartar este borrador? No se creará una factura.','Discard this draft? No invoice will be created.')))return;
       if(!isOnline())throw noConnection();
       await db.rpc('lc_discard_order_draft',{p_draft_id:draft.id,p_expected_revision:draft.revision});
-      draft=null;createKey=uuid();customerPicker.clear();mode.value=role==='vendedor'?'same_day':'';mode.dispatchEvent(new Event('change'));notes.value='';resetLineItems();credits?.restore();reviewBox.replaceChildren();create.hidden=false;
+      draft=null;createKey=uuid();customerPicker.clear();mode.value='same_day';mode.dispatchEvent(new Event('change'));notes.value='';resetLineItems();credits?.restore();reviewBox.replaceChildren();create.hidden=false;
     },{refresh:false});
     if(draft.unavailable){
       reviewBox.replaceChildren(el('p',{},t('Ya no tienes acceso al cliente de este borrador. Puedes descartarlo sin crear una factura.','You no longer have access to this draft’s customer. You can discard it without creating an invoice.')),discard);
@@ -489,7 +496,7 @@ async function orders(ctx,host,u) {
           await db.rpc('lc_finalize_order_draft',base);
         if(!invoiceNumber(result?.invoice_number))throw new Error('unconfirmed_invoice');
         draft=null;createKey=uuid();finalizeUnconfirmed=false;
-        customerPicker.clear();mode.value=role==='vendedor'?'same_day':'';mode.dispatchEvent(new Event('change'));notes.value='';resetLineItems();credits?.restore();
+        customerPicker.clear();mode.value='same_day';mode.dispatchEvent(new Event('change'));notes.value='';resetLineItems();credits?.restore();
         reviewBox.replaceChildren(el('p',{class:'notice'},t('Factura creada: #','Invoice created: #')+result.invoice_number));
         ctx.notify(t('Factura creada: #','Invoice created: #')+result.invoice_number);
         create.hidden=false;await ctx.refresh();
@@ -541,7 +548,7 @@ async function orders(ctx,host,u) {
       if(!ctx.submitQueued||(credits&&credits.values().length))throw noConnection();
       const res=await ctx.submitQueued('lc_create_order',payload);
       if(!res?.queued)throw noConnection();
-      createKey=uuid();customerPicker.clear();mode.value=role==='vendedor'?'same_day':'';mode.dispatchEvent(new Event('change'));notes.value='';resetLineItems();
+      createKey=uuid();customerPicker.clear();mode.value='same_day';mode.dispatchEvent(new Event('change'));notes.value='';resetLineItems();
       reviewBox.replaceChildren(el('p',{class:'notice'},'📴 '+t('Pedido guardado en el teléfono. Se enviará y se creará la factura solo cuando vuelva la señal.','Order saved on the phone. It will be sent and invoiced automatically when the signal returns.')));
       ctx.notify(t('Pedido guardado sin conexión.','Order saved offline.'));
       return;
