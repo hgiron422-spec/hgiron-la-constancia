@@ -506,3 +506,23 @@ dialog.qty-sheet[open]{display:grid}
 :root[data-theme="light"] #notice.notice.error{background:#fde8ec;color:#7d1022}
 #notice.notice::after{content:"✕";position:absolute;right:.9rem;top:50%;transform:translateY(-50%);opacity:.6;font-size:.8rem}
 @keyframes toastIn{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
+
+/* ===== Depósitos de cheques ===== */
+.kpi.kpi-alert{border-color:var(--danger)}
+.kpi.kpi-alert .kpi-value{color:var(--danger)}
+.check-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:.6rem;padding:.6rem .7rem;margin-bottom:.4rem;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);font-weight:500;cursor:pointer}
+.check-row.compact{grid-template-columns:minmax(0,1fr) auto;cursor:default}
+.check-row.late{border-color:var(--danger);background:var(--danger-soft)}
+.check-row input[type=checkbox]{width:1.35rem;height:1.35rem;min-height:auto;accent-color:var(--accent)}
+.check-info{display:grid;min-width:0}
+.check-info strong{font-size:.92rem;overflow-wrap:anywhere}
+.check-info .muted{font-size:.76rem;overflow-wrap:anywhere}
+.check-amt{color:var(--gold-ink);font-variant-numeric:tabular-nums}
+.seller-checks h3{font-size:.95rem;margin:.6rem 0 .4rem}
+.deposit-total{font-weight:900;font-size:1.1rem;color:var(--gold-ink);text-align:right;margin:.6rem 0}
+.bank-btn{display:flex;align-items:center;justify-content:center;gap:.5rem;min-height:54px;margin:.4rem 0 .8rem;border-radius:14px;background:linear-gradient(180deg,#1f6b3a,#16502b);color:#fff!important;font-weight:900;font-size:1.05rem;text-decoration:none;box-shadow:var(--shadow)}
+.deposit-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.6rem;margin-bottom:.7rem}
+.deposit-form input[type=file]{padding:.45rem;min-height:auto;font-size:.85rem}
+.deposit-item{border:1px solid var(--line);border-radius:12px;padding:.6rem .8rem;margin-bottom:.45rem;background:var(--surface-2)}
+.deposit-item summary{display:flex;justify-content:space-between;gap:.6rem;cursor:pointer;font-weight:700}
+.deposit-item summary strong{color:var(--gold-ink)}

@@ -1,5 +1,5 @@
 // Fotos de comprobantes (Zelle o cheque): se reducen en el teléfono y se suben a un espacio privado.
-async function shrink(file) {
+export async function shrink(file) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return file; // HEIC u otros: se suben tal cual
   try {
     const bmp = await createImageBitmap(file);
