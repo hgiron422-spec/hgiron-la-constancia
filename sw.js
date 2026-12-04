@@ -1,9 +1,9 @@
-const CACHE = 'la-constancia-shell-2026-12-01a';
+const CACHE = 'la-constancia-shell-2026-12-04a';
 const ROOT = new URL('./', self.location.href);
 // Only static frontend assets; never cache auth requests or database responses.
 const known = /^(?:|index\.html|[a-z][a-z0-9_.-]*\.(?:js|css|svg|png|webmanifest))$/;
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(["./", "./api.js", "./app.js", "./config.js", "./customer-number.js", "./customers.js", "./delivery-mode.js", "./finance.js", "./icon.svg", "./invoice-fonts.js", "./invoice-layout.js", "./invoice-logo.js", "./invoice-offerings.js", "./invoice-pdf.js", "./manifest.webmanifest", "./measured-weight.js", "./offline.js", "./operations.css", "./operations.js", "./order-edit.js", "./payment-status.js", "./product-credit.js", "./quantities.js", "./receivables.js", "./receipts.js", "./order-quick.js", "./catalog.js", "./depositos.js", "./midia.js", "./camiones.js", "./sales-routes.js", "./secretary.js", "./seller-sales.js", "./staff.js", "./style.css", "./theme.css", "./theme-init.js"].map(p=>new URL(p,ROOT).href))).then(()=>self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(["./", "./api.js", "./app.js", "./config.js", "./customer-number.js", "./customers.js", "./delivery-mode.js", "./finance.js", "./icon.svg", "./invoice-fonts.js", "./invoice-layout.js", "./invoice-logo.js", "./invoice-offerings.js", "./invoice-pdf.js", "./manifest.webmanifest", "./measured-weight.js", "./offline.js", "./operations.css", "./operations.js", "./order-edit.js", "./payment-status.js", "./product-credit.js", "./quantities.js", "./receivables.js", "./receipts.js", "./order-quick.js", "./catalog.js", "./depositos.js", "./precios.js", "./midia.js", "./camiones.js", "./sales-routes.js", "./secretary.js", "./seller-sales.js", "./staff.js", "./style.css", "./theme.css", "./theme-init.js"].map(p=>new URL(p,ROOT).href))).then(()=>self.skipWaiting()));
 });
 self.addEventListener('activate', event=>{
   event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('la-constancia-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));

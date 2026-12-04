@@ -6,6 +6,7 @@ import { makeQueue } from './offline.js';
 
 const labels = {
   midia: ['Mi día','My day','Tu ruta de hoy, tu camión, tus ventas y el cierre, todo en un lugar.','Your route, truck, sales and close for today, all in one place.'],
+  precios: ['Precios por cliente','Customer prices','Una carpeta por cliente con todos los productos y su precio especial.','One folder per customer with every product and its special price.'],
   depositos: ['Depósitos de cheques','Check deposits','Cheques cobrados: entrega a oficina, depósito en el banco y confirmación.','Collected checks: hand-in to the office, bank deposit and confirmation.'],
   catalogo: ['Catálogo','Catalog','Toca un producto, pon la cantidad que quiere el cliente y la factura se arma sola.','Tap a product, enter the quantity the customer wants and the invoice builds itself.'],
   camiones: ['Camiones y día','Trucks & day','Carga los camiones, mira el día de cada vendedor y arma las rutas de la semana.','Load trucks, follow each salesperson’s day and plan the weekly routes.'],
@@ -27,7 +28,7 @@ const labels = {
 const roleTabs={
   admin:Object.keys(labels).filter(id=>id!=='midia'),
   secretaria:['camiones','depositos','facturas','cobranza'],
-  vendedor:['midia','catalogo','customers','salesRoutes','visits','orders','payments','depositos','cobranza','reports'],
+  vendedor:['midia','catalogo','customers','salesRoutes','visits','orders','payments','depositos','precios','cobranza','reports'],
   bodega:['camiones','inventory','orders','deliveries'],
   produccion:['inventory'],
   chofer:['deliveries'],
@@ -313,6 +314,7 @@ async function renderApp(){
     if(section==='customers'||section==='visits') await mountCustomers(section,ctx,body);
     else if(section==='salesRoutes') await (await import('./sales-routes.js')).mountSalesRoutes(ctx,body);
     else if(section==='midia') await (await import('./midia.js')).mountMyDay(ctx,body);
+    else if(section==='precios') await (await import('./precios.js')).mountPrices(ctx,body);
     else if(section==='depositos') await (await import('./depositos.js')).mountDeposits(ctx,body);
     else if(section==='catalogo') await (await import('./catalog.js')).mountCatalog(ctx,body);
     else if(section==='camiones') await (await import('./camiones.js')).mountTrucks(ctx,body);
