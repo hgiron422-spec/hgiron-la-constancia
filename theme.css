@@ -558,3 +558,16 @@ dialog.qty-sheet[open]{display:grid}
 .price-reset{min-height:36px;width:36px;padding:0;border-radius:50%;font-size:1rem}
 @media(max-width:30rem){.price-row{grid-template-columns:minmax(0,1fr) 7.5rem auto}.price-badge{grid-column:1;grid-row:2;justify-self:start}}
 @media(max-width:34rem){.cat-tools{grid-template-columns:1fr}}
+
+/* Selector de productos en la carpeta del cliente */
+.pick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,9.5rem),1fr));gap:.45rem;margin-top:.5rem}
+@media(max-width:30rem){.pick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pick-tile{position:relative;display:grid;justify-items:start;gap:.1rem;text-align:left;min-height:4.4rem;padding:.55rem .65rem .55rem 2.3rem;border-radius:14px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--ink)}
+.pick-tile.on{border:2px solid var(--gold);background:linear-gradient(135deg,var(--gold-soft),transparent 75%),var(--surface-2)}
+.pick-check{position:absolute;left:.55rem;top:.55rem;width:1.35rem;height:1.35rem;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:.8rem;border:2px solid var(--line-strong);color:var(--muted)}
+.pick-tile.on .pick-check{background:var(--gold);border-color:var(--gold);color:#1a1417}
+.pick-name{font-weight:800;font-size:.86rem;line-height:1.2;overflow-wrap:anywhere}
+.pick-base{font-size:.72rem}
+.pending-note{color:var(--warn)!important;margin:0}
+.pending-note:empty{display:none}
+.pick-tile{grid-template-columns:minmax(0,1fr);justify-content:stretch}

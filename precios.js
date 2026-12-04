@@ -54,70 +54,101 @@ export async function mountPrices(ctx, host) {
   }
 
   // ---------- Carpeta de un cliente ----------
+  // Paso 1: tocar los productos que lleva el cliente. Paso 2: ponerle precio a cada uno.
   function showFolder(c) {
     const cid = String(c.id);
     if (!special.has(cid)) special.set(cid, new Map());
     const mine = special.get(cid);
+    const chosen = new Set(mine.keys());          // productos seleccionados en la carpeta
     const back = el('button', {type:'button', class:'folder-back'}, '← ' + t('Todas las carpetas','All folders'));
     back.addEventListener('click', showFolders);
-    const search = el('input', {type:'search', autocomplete:'off', placeholder:t('Buscar producto…','Search product…'), 'aria-label':t('Buscar producto','Search product')});
-    const only = el('select', {}, el('option', {value:'all'}, t('Todos los productos','All products')), el('option', {value:'with'}, t('Solo con precio especial','Only special prices')));
-    const list = el('div', {class:'price-list'});
     const count = el('span', {class:'folder-count'});
-    const paintCount = () => { count.textContent = mine.size + ' ' + (mine.size === 1 ? t('precio especial','special price') : t('precios especiales','special prices')); count.classList.toggle('zero', !mine.size); };
-    const save = async (p, input, badge, status, reset) => {
+    const paintCount = () => { count.textContent = mine.size + ' ' + (mine.size === 1 ? t('producto con precio','product priced') : t('productos con precio','products priced')); count.classList.toggle('zero', !mine.size); };
+
+    // --- Paso 1: selector de productos ---
+    const pickSearch = el('input', {type:'search', autocomplete:'off', placeholder:t('Buscar producto…','Search product…'), 'aria-label':t('Buscar producto','Search product')});
+    const tiles = el('div', {class:'pick-grid'});
+    const selAll = el('button', {type:'button', class:'small'}, t('Seleccionar todos','Select all'));
+    const drawTiles = () => {
+      const q = customerSearchText(pickSearch.value);
+      tiles.replaceChildren(...active.filter(p => !q || customerSearchText(p.name).includes(q)).map(p => {
+        const on = chosen.has(String(p.id));
+        const tile = el('button', {type:'button', class:'pick-tile' + (on ? ' on' : ''), 'aria-pressed':String(on), disabled: !canEdit},
+          el('span', {class:'pick-check', 'aria-hidden':'true'}, on ? '✓' : '+'),
+          el('span', {class:'pick-name'}, p.name),
+          el('span', {class:'muted pick-base'}, usd.format(Number(p.price ?? 0))));
+        tile.addEventListener('click', () => toggle(p));
+        return tile;
+      }));
+    };
+    selAll.addEventListener('click', () => { const vis = active.filter(p => !customerSearchText(pickSearch.value) || customerSearchText(p.name).includes(customerSearchText(pickSearch.value))); const allOn = vis.every(p => chosen.has(String(p.id))); for (const p of vis) { if (allOn) chosen.delete(String(p.id)); else chosen.add(String(p.id)); } if (allOn) vis.forEach(p => { if (mine.has(String(p.id))) remove(p); }); drawTiles(); drawRows(); });
+    pickSearch.addEventListener('input', drawTiles);
+
+    // --- Paso 2: precios de los seleccionados ---
+    const rows = el('div', {class:'price-list'});
+    const saveFor = async (p, input, status, badge) => {
       const raw = input.value.trim().replace(',', '.');
-      const base = Number(p.price ?? 0);
-      const value = raw === '' ? null : Math.round(Number(raw) * 100) / 100;
-      if (value !== null && !(value >= 0)) { status.textContent = '⚠️'; status.title = t('Precio no válido','Invalid price'); return; }
-      const current = mine.has(String(p.id)) ? mine.get(String(p.id)) : null;
-      if (value === current || (value === base && current === null)) { status.textContent = ''; return; }
+      if (raw === '') { status.textContent = ''; return; }
+      const value = Math.round(Number(raw) * 100) / 100;
+      if (!(value >= 0)) { status.textContent = '⚠️'; return; }
+      if (mine.get(String(p.id)) === value) return;
       status.textContent = '…';
       try {
-        await db.rpc('lc_set_customer_price', {p_customer_id: Number(c.id), p_product_id: Number(p.id), p_price: value === base ? null : value});
-        if (value === null || value === base) { mine.delete(String(p.id)); input.value = ''; } else { mine.set(String(p.id), value); input.value = value.toFixed(2); }
+        await db.rpc('lc_set_customer_price', {p_customer_id: Number(c.id), p_product_id: Number(p.id), p_price: value});
+        mine.set(String(p.id), value); input.value = value.toFixed(2);
         status.textContent = '✓'; setTimeout(() => { if (status.textContent === '✓') status.textContent = ''; }, 1800);
-        paintRow(p, input, badge, reset); paintCount();
+        paintBadge(p, badge); paintCount(); paintPending();
       } catch { status.textContent = '⚠️'; ctx.notify(t('No se pudo guardar el precio. Revisa la conexión.','Could not save the price. Check your connection.'), {error:true}); }
     };
-    const paintRow = (p, input, badge, reset) => {
-      const sp = mine.get(String(p.id)), base = Number(p.price ?? 0);
-      const row = input.closest('.price-row');
-      row?.classList.toggle('special', sp != null);
-      if (sp == null) { badge.textContent = t('Precio base','Base price'); badge.className = 'price-badge'; if (reset) reset.hidden = true; return; }
-      const d = pct(sp, base);
-      badge.textContent = d == null ? t('Especial','Special') : (d > 0 ? '+' : '') + d + '%';
-      badge.className = 'price-badge ' + (d != null && d < 0 ? 'down' : 'up');
-      if (reset) reset.hidden = false;
+    const remove = async p => {
+      if (!mine.has(String(p.id))) return;
+      try { await db.rpc('lc_set_customer_price', {p_customer_id: Number(c.id), p_product_id: Number(p.id), p_price: null}); mine.delete(String(p.id)); paintCount(); }
+      catch { ctx.notify(t('No se pudo quitar el producto.','Could not remove the product.'), {error:true}); }
     };
-    const draw = () => {
-      const q = customerSearchText(search.value);
-      const rows = active.filter(p => (!q || customerSearchText(p.name).includes(q)) && (only.value === 'all' || mine.has(String(p.id))))
-        .sort((a, b) => (mine.has(String(b.id)) ? 1 : 0) - (mine.has(String(a.id)) ? 1 : 0) || a.name.localeCompare(b.name, lang));
-      list.replaceChildren(...rows.map(p => {
+    const paintBadge = (p, badge) => {
+      const sp = mine.get(String(p.id)), base = Number(p.price ?? 0);
+      if (sp == null) { badge.textContent = t('Sin precio','No price'); badge.className = 'price-badge'; return; }
+      const d = pct(sp, base);
+      badge.textContent = d == null || d === 0 ? t('Igual al base','Same as base') : (d > 0 ? '+' : '') + d + '%';
+      badge.className = 'price-badge ' + (d != null && d < 0 ? 'down' : d > 0 ? 'up' : '');
+    };
+    let focusNext = null;
+    function drawRows() {
+      const list = active.filter(p => chosen.has(String(p.id)));
+      rows.replaceChildren(...list.map(p => {
         const sp = mine.get(String(p.id)), base = Number(p.price ?? 0);
         const input = el('input', {type:'text', inputmode:'decimal', placeholder:base.toFixed(2), value: sp != null ? sp.toFixed(2) : '', 'aria-label':t('Precio de ','Price of ') + p.name, readonly: !canEdit});
         const badge = el('span', {class:'price-badge'});
         const status = el('span', {class:'price-status', 'aria-live':'polite'});
-        const reset = canEdit ? el('button', {type:'button', class:'price-reset', title:t('Volver al precio base','Back to base price')}, '↺') : null;
+        const out = canEdit ? el('button', {type:'button', class:'price-reset', title:t('Quitar de este cliente','Remove from this customer')}, '✕') : null;
         if (canEdit) {
-          input.addEventListener('change', () => save(p, input, badge, status, reset));
-          input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
-          reset.addEventListener('click', () => { input.value = ''; save(p, input, badge, status, reset); });
+          input.addEventListener('change', () => saveFor(p, input, status, badge));
+          input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const all = [...rows.querySelectorAll('input')]; const i = all.indexOf(input); input.blur(); all[i + 1]?.focus(); } });
+          out.addEventListener('click', async () => { chosen.delete(String(p.id)); await remove(p); drawTiles(); drawRows(); });
         }
-        const row = el('div', {class:'price-row'},
+        const row = el('div', {class:'price-row special'},
           el('div', {class:'price-info'}, el('strong', {}, p.name), el('span', {class:'muted'}, t('Base: ','Base: ') + usd.format(base))),
-          badge,
-          el('div', {class:'price-input'}, el('span', {'aria-hidden':'true'}, '$'), input, status),
-          reset);
-        paintRow(p, input, badge, reset);
+          badge, el('div', {class:'price-input'}, el('span', {'aria-hidden':'true'}, '$'), input, status), out);
+        paintBadge(p, badge);
+        if (focusNext === String(p.id)) setTimeout(() => { input.focus(); input.select?.(); row.scrollIntoView({behavior:'smooth', block:'center'}); }, 50);
         return row;
       }));
-      if (!rows.length) list.append(el('p', {class:'muted'}, only.value === 'with' ? t('Este cliente todavía no tiene precios especiales.','This customer has no special prices yet.') : t('No hay productos con ese nombre.','No products with that name.')));
-    };
-    search.addEventListener('input', draw); only.addEventListener('change', draw);
+      focusNext = null;
+      if (!list.length) rows.append(el('p', {class:'muted empty-state'}, t('Toca arriba los productos que lleva este cliente y aquí le pones el precio a cada uno.','Tap above the products this customer buys and set each price here.')));
+      paintPending();
+    }
+    const pending = el('p', {class:'muted pending-note'});
+    function paintPending() { pending.textContent = active.some(p => chosen.has(String(p.id)) && !mine.has(String(p.id))) ? '⚠️ ' + t('Faltan precios por escribir en los productos marcados.','Some selected products still need a price.') : ''; }
+    function toggle(p) {
+      if (!canEdit) return;
+      const id = String(p.id);
+      if (chosen.has(id)) { chosen.delete(id); remove(p); }
+      else { chosen.add(id); focusNext = id; }
+      drawTiles(); drawRows();
+    }
+
     const printBtn = el('button', {type:'button'}, '🖨 ' + t('Lista de precios','Price list'));
-    printBtn.addEventListener('click', () => printList(ctx, c, active, mine, usd));
+    printBtn.addEventListener('click', () => printList(ctx, c, active.filter(p => mine.has(String(p.id))), mine, usd));
     const extra = [printBtn];
     if (canEdit) {
       const others = (customers ?? []).filter(x => String(x.id) !== cid && special.get(String(x.id))?.size);
@@ -126,10 +157,10 @@ export async function mountPrices(ctx, host) {
           ...others.map(x => el('option', {value:String(x.id)}, x.Nombre_cliente + ' (' + special.get(String(x.id)).size + ')')));
         from.addEventListener('change', async () => {
           const src = special.get(from.value); const name = from.selectedOptions[0]?.textContent;
-          if (!src || !confirm(t('¿Copiar los ','Copy the ') + src.size + t(' precios especiales de ',' special prices from ') + name + t(' a este cliente? Los precios que ya tenga se reemplazan.',' to this customer? Existing ones are replaced.'))) { from.value = ''; return; }
+          if (!src || !confirm(t('¿Copiar los ','Copy the ') + src.size + t(' precios de ',' prices from ') + name + t(' a este cliente? Los que ya tenga se reemplazan.',' to this customer? Existing ones are replaced.'))) { from.value = ''; return; }
           from.disabled = true;
-          try { for (const [pid, price] of src) { await db.rpc('lc_set_customer_price', {p_customer_id: Number(c.id), p_product_id: Number(pid), p_price: price}); mine.set(pid, price); }
-            ctx.notify(t('Precios copiados.','Prices copied.')); paintCount(); draw(); }
+          try { for (const [pid, price] of src) { await db.rpc('lc_set_customer_price', {p_customer_id: Number(c.id), p_product_id: Number(pid), p_price: price}); mine.set(pid, price); chosen.add(pid); }
+            ctx.notify(t('Precios copiados.','Prices copied.')); paintCount(); drawTiles(); drawRows(); }
           catch { ctx.notify(t('No se pudieron copiar todos los precios.','Could not copy all prices.'), {error:true}); }
           finally { from.disabled = false; from.value = ''; }
         });
@@ -142,12 +173,17 @@ export async function mountPrices(ctx, host) {
       el('section', {class:'panel folder-open'},
         el('header', {class:'folder-head'}, el('span', {class:'folder-icon big', 'aria-hidden':'true'}, '📂'),
           el('div', {}, el('h2', {}, c.Nombre_cliente), el('p', {class:'muted'}, [c.Direccion_cliente, c.Telefono_cliente].filter(Boolean).join(' · ')), count)),
-        el('p', {class:'muted'}, canEdit ? t('Escribe el precio especial y toca fuera o Enter: se guarda solo. Vacío = precio base. ↺ vuelve al precio base.','Type the special price and tap outside or Enter: it saves automatically. Empty = base price. ↺ returns to base.')
-          : t('Precios que se le cobran a este cliente.','Prices charged to this customer.')),
-        el('div', {class:'cat-tools'}, el('div', {class:'cust-search'}, search), only),
-        el('div', {class:'actions'}, ...extra),
-        list));
-    draw(); window.scrollTo({top:0, behavior:'smooth'});
+        el('div', {class:'actions'}, ...extra)),
+      el('section', {class:'panel'},
+        el('h2', {}, canEdit ? '1️⃣ ' + t('Toca los productos de este cliente','Tap this customer’s products') : t('Productos','Products')),
+        el('p', {class:'muted'}, t('Se marcan en dorado ✓. Tócalo otra vez para quitarlo.','Selected ones turn gold ✓. Tap again to remove.')),
+        el('div', {class:'cat-tools'}, el('div', {class:'cust-search'}, pickSearch), canEdit ? selAll : el('span')),
+        tiles),
+      el('section', {class:'panel'},
+        el('h2', {}, canEdit ? '2️⃣ ' + t('Ponle el precio a cada uno','Set each price') : t('Precios','Prices')),
+        el('p', {class:'muted'}, canEdit ? t('Escribe el precio y toca Enter (pasa al siguiente) o fuera: se guarda solo ✓.','Type the price and press Enter (moves to the next) or tap outside: saves automatically ✓.') : t('Precios que se le cobran a este cliente.','Prices charged to this customer.')),
+        pending, rows));
+    drawTiles(); drawRows(); window.scrollTo({top:0, behavior:'smooth'});
   }
 
   host.append(view);
