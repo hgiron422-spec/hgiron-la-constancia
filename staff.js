@@ -91,6 +91,19 @@ export async function mountStaff(ctx,host) {
   const limitsPanel=el('section',{class:'panel staff-panel'},el('h2',{},tr('Descuento máximo por vendedor','Maximum discount per salesperson')),
     el('p',{},tr('Si el vendedor pide un descuento dentro de su límite, se aprueba solo. Si pide más, te llega para aprobar. Sin límite guardado, todo descuento necesita tu aprobación.','Discounts within the salesperson’s limit are approved automatically. Larger ones wait for your approval. With no saved limit, every discount needs your approval.')),
     limitsList);
+  // Interruptor: todos los vendedores ven todos los clientes.
+  const seeAll=el('input',{type:'checkbox',role:'switch'});
+  const seeAllNote=el('span',{class:'muted',role:'status'});
+  const seeAllPanel=el('section',{class:'panel staff-panel'},el('h2',{},tr('Clientes de los vendedores','Salespeople’s customers')),
+    el('label',{class:'switch-row'},seeAll,el('span',{},el('strong',{},tr('Todos los vendedores ven todos los clientes','All salespeople see all customers')),
+      el('small',{class:'muted'},tr('Encendido: cualquier vendedor puede buscar y venderle a cualquier cliente. Apagado: cada vendedor ve solo los clientes de su ruta o asignados a él (en Rutas de venta).','On: any salesperson can find and sell to any customer. Off: each salesperson sees only the customers on their route or assigned to them (in Sales routes).')))),seeAllNote);
+  (async()=>{try{const rows=await ctx.db.list('lc_settings',{select:'key,value',key:'eq.sellers_see_all_customers'});seeAll.checked=rows?.[0]?.value==='true';}catch{}})();
+  seeAll.addEventListener('change',async()=>{
+    const on=seeAll.checked;seeAll.disabled=true;seeAllNote.textContent='…';
+    try{await ctx.db.rpc('lc_set_setting',{p_key:'sellers_see_all_customers',p_value:on?'true':'false'});seeAllNote.textContent=on?tr('✓ Encendido: todos ven todos los clientes.','✓ On: everyone sees all customers.'):tr('✓ Apagado: cada vendedor ve solo sus clientes.','✓ Off: each salesperson sees only their customers.');}
+    catch{seeAll.checked=!on;seeAllNote.textContent=tr('No se pudo guardar.','Could not save.');}
+    finally{seeAll.disabled=false;}
+  });
   async function loadLimits(){
     try{
       const [sellers,limits]=await Promise.all([ctx.db.rpc('lc_list_staff',{p_role:'vendedor'}),ctx.db.list('lc_seller_discount_limits',{select:'*'})]);
@@ -123,6 +136,7 @@ export async function mountStaff(ctx,host) {
     el('section',{class:'panel staff-panel'},el('h2',{},tr('Dar acceso a un compañero','Give a teammate access')),
       el('p',{},tr('Si ya confirmó su cuenta, elige su rol y asígnalo aquí. El sitio también debe estar compartido con esa persona.','If they already confirmed their account, choose and assign their role here. The private site also needs to be shared with them.')),form,status,help),
     el('section',{class:'panel staff-panel'},el('h2',{},tr('Equipo con rol asignado','Staff with an assigned role')),listStatus,retryList,list),
+    seeAllPanel,
     limitsPanel
   );
 

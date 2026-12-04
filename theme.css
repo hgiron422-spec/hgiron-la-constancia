@@ -571,3 +571,11 @@ dialog.qty-sheet[open]{display:grid}
 .pending-note{color:var(--warn)!important;margin:0}
 .pending-note:empty{display:none}
 .pick-tile{grid-template-columns:minmax(0,1fr);justify-content:stretch}
+
+/* Interruptor */
+.switch-row{flex-direction:row!important;align-items:flex-start;gap:.8rem;cursor:pointer;font-weight:500}
+.switch-row>span{display:grid;gap:.2rem}
+.switch-row input[role=switch]{appearance:none;-webkit-appearance:none;flex:none;width:3.2rem;height:1.8rem;min-height:auto;padding:0;border-radius:999px;background:var(--line-strong);border:0;position:relative;cursor:pointer;transition:background .2s}
+.switch-row input[role=switch]::after{content:"";position:absolute;top:.2rem;left:.2rem;width:1.4rem;height:1.4rem;border-radius:50%;background:#fff;transition:left .2s}
+.switch-row input[role=switch]:checked{background:var(--ok)}
+.switch-row input[role=switch]:checked::after{left:1.6rem}
