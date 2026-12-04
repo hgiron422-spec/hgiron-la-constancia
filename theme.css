@@ -590,3 +590,9 @@ dialog.qty-sheet[open]{display:grid}
 .cat-stock{margin:0 .5rem;font-size:.66rem;padding:.05rem .4rem}
 .cat-badge{top:.35rem;right:.35rem;min-width:1.6rem;height:1.6rem;font-size:.78rem}
 dialog.qty-sheet:not([open]){display:none}
+
+/* Finalizar e imprimir */
+.ops-panel .finalize-print{min-height:52px;font-size:1.02rem;flex:1 1 100%}
+.last-invoice{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.8rem;padding:.7rem .9rem;border-radius:14px;border:2px solid var(--ok);background:var(--ok-soft);font-weight:800}
+.last-invoice span{flex:1 1 auto}
+.last-invoice .primary{min-height:44px}

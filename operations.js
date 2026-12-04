@@ -8,7 +8,7 @@ import {deliveryModeLabel,isDirectOrder,warehouseOrdersQuery,warehouseReadyOrder
 import {quantityMilli,orderLineCents,availableQuantity} from './quantities.js';
 import {orderFailureReason} from './offline.js';
 import {mountFinance} from './finance.js';
-import {printInvoice,invoiceBrand,invoiceNumber} from './invoice-layout.js';
+import {printInvoice,invoiceBrand,invoiceNumber,populateInvoiceDocument} from './invoice-layout.js';
 import {loadCompleteInvoiceLines,trustedInvoiceLines,shareInvoice} from './invoice-pdf.js';
 import {loadPaymentEvidence,orderPaymentState,paymentFilter,recordRemainingPayment} from './payment-status.js';
 const customerColumns = 'id,Nombre_cliente,Direccion_cliente,Dia_visita,Vendedor_id,'+customerNumberSelection;
@@ -530,7 +530,7 @@ async function orders(ctx,host,u) {
        showDraft();
       }finally{busyDraft=false;}
     },{refresh:false});
-    const finalize=button(t('Finalizar y crear factura','Finalize and create invoice'),async()=>{
+    const doFinalize=async(printWin)=>{
       if(!isOnline())throw noConnection();if(busyDraft)return;
       busyDraft=true;
       try{
@@ -542,7 +542,10 @@ async function orders(ctx,host,u) {
         customerPicker.clear();mode.value='same_day';mode.dispatchEvent(new Event('change'));notes.value='';resetLineItems();credits?.restore();
         reviewBox.replaceChildren(el('p',{class:'notice'},t('Factura creada: #','Invoice created: #')+result.invoice_number));
         ctx.notify(t('Factura creada: #','Invoice created: #')+result.invoice_number);
-        create.hidden=false;await ctx.refresh();
+        create.hidden=false;
+        try{sessionStorage.setItem('lc.lastInvoice',JSON.stringify({orderId:String(result.order_id),number:String(result.invoice_number),at:Date.now()}));}catch{}
+        if(printWin){try{await printNewInvoice(result.order_id,printWin);}catch(e){printWin?.close?.();ctx.notify(t('La factura se creó, pero no se pudo abrir para imprimir. Usa "🖨 Imprimir" arriba.','The invoice was created, but could not open to print. Use "🖨 Print" above.'),{error:true});}}
+        await ctx.refresh();
       }catch(error){
         if(error.code==='P0014')throw new Error(t('Cambió un precio. No se creó ninguna factura. Actualiza los precios y vuelve a revisar antes de finalizar.','A price changed. No invoice was created. Refresh prices and review before finalizing.'));
         if(error.code==='P0030')throw new Error(t('No alcanza el producto en tu camión: ','Not enough product on your truck: ')+(error.details||'')+t('. No se creó la factura. Pide a la oficina más carga o elige "Enviar a bodega".','. No invoice was created. Ask the office for more stock or choose "Send to warehouse".'));
@@ -556,7 +559,14 @@ async function orders(ctx,host,u) {
         }
         throw error;
       }finally{busyDraft=false;}
-    },{refresh:false});
+    };
+    const finalize=button(t('Finalizar y crear factura','Finalize and create invoice'),()=>doFinalize(null),{refresh:false});
+    const finalizePrint=button('🖨 '+t('Finalizar e imprimir','Finalize and print'),()=>{
+      // Open the print window right away (inside the tap) so the phone does not block it.
+      const w=window.open('','_blank','popup,width=760,height=850');
+      try{if(w){w.document.title=t('Preparando factura…','Preparing invoice…');w.document.body.textContent=t('Preparando factura…','Preparing invoice…');}}catch{}
+      return doFinalize(w).catch(e=>{try{w?.close();}catch{}throw e;});
+    },{refresh:false,className:'ops-primary finalize-print'});
     const creditLine=el('p',{class:'muted'});
     import('./receivables.js').then(m=>m.creditSummary(ctx,draft.customer_id)).then(info=>{
       if(!info)return;creditLine.textContent=info.text;
@@ -570,7 +580,7 @@ async function orders(ctx,host,u) {
       table([t('Producto','Product'),t('Cantidad','Quantity'),t('Precio unitario','Unit price'),t('Importe','Amount')],linesView),
       ...(weightTotal?[el('p',{},weightTotal.label+': '+weightTotal.value)]:[]),
       el('p',{class:'ops-estimate'},t('Total para revisar: ','Total to review: ')+cash((Math.round(Number(draft.subtotal)*100)-creditTotal)/100)),
-      el('div',{class:'ops-actions'},change,requote,discard,finalize)));
+      el('div',{class:'ops-actions'},finalizePrint,finalize,change,requote,discard)));
   }
   const create=form([voice.node,customerPicker.node,
       el('div',{class:'lines-block'},el('span',{class:'cust-title'},t('Productos','Products')),quick.node,itemArea,emptyLines),
@@ -686,14 +696,15 @@ async function orders(ctx,host,u) {
     }).catch(()=>{}));
   }
   await Promise.all(missingBuyerQueries);
-  function invoiceActions(order){
+  // Builds the printable invoice for an order (also used by "Finalizar e imprimir").
+  function buildInvoice(order){
     const items=invoiceItems.get(String(order.id));
     const buyer=invoiceCustomers.get(buyerId(order));
     const number=invoiceNumber(order.invoice_number_text);
-    if(!number)return [el('span',{class:'muted'},t('Factura no disponible: no se pudo comprobar su número.','Invoice unavailable: its number could not be verified.'))];
-    if(!buyer)return [el('span',{class:'muted'},t('Factura no disponible: no se pudo comprobar el nombre del cliente.','Invoice unavailable: the customer name could not be verified.'))];
+    if(!number)return {error:t('Factura no disponible: no se pudo comprobar su número.','Invoice unavailable: its number could not be verified.')};
+    if(!buyer)return {error:t('Factura no disponible: no se pudo comprobar el nombre del cliente.','Invoice unavailable: the customer name could not be verified.')};
     const invoiceCredits=orderCreditLines(order);
-    if(!invoiceCredits||!trustedInvoiceLines(order,items))return [el('span',{class:'muted'},t('Factura no disponible: faltan líneas verificadas.','Invoice unavailable: verified lines are missing.'))];
+    if(!invoiceCredits||!trustedInvoiceLines(order,items))return {error:t('Factura no disponible: faltan líneas verificadas.','Invoice unavailable: verified lines are missing.')};
     const invoice={id:order.id,number,title:invoiceBrand+' · '+t('Factura','Invoice'),lang:ctx.lang,
       customer:buyer.Nombre_cliente.trim(),customerAddress:buyer.Direccion_cliente,customerPhone:buyer.Telefono_cliente,date:(()=>{const d=new Date(order.created_at??'');return Number.isNaN(d.getTime())?'—':new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(d);})(),dueDate:/^\d{4}-\d{2}-\d{2}$/.test(order.due_date??'')?order.due_date:'', status:status(order.status),deliveryMode:deliveryModeLabel(order.delivery_mode,t),
       canceled:['canceled','cancelled'].includes(order.status),
@@ -701,6 +712,26 @@ async function orders(ctx,host,u) {
       credits:creditInvoiceItems(invoiceCredits,ctx.lang,cash),creditTotal:invoiceCredits.length?cash(-Number(order.product_credit)):null,
       subtotal:cash(order.subtotal),discount:cash(order.discount??0),total:cash(total(order)),balance:invoiceEvidence(order)
     };
+    return {invoice};
+  }
+  async function printNewInvoice(orderId,win){
+    const id=String(orderId);
+    const [fresh,lines,ev]=await Promise.all([
+      db.list('lc_orders',{select:'*,invoice_number_text:invoice_number::text,customer_id_text:customer_id::text',id:'eq.'+id,limit:'1'}),
+      loadCompleteInvoiceLines(db,[id]),loadPaymentEvidence(db,[id])]);
+    const order=fresh?.[0];if(!order)throw new Error('order');
+    invoiceItems.set(id,lines.get(id));if(ev.get(id))evidence.set(id,ev.get(id));
+    const built=buildInvoice(order);if(built.error)throw new Error(built.error);
+    const target=win&&!win.closed?win:window.open('','_blank','popup,width=760,height=850');
+    if(!target)throw new Error(t('Permite ventanas emergentes para imprimir la factura.','Allow pop-ups to print the invoice.'));
+    target.document.head.replaceChildren();target.document.body.replaceChildren();
+    populateInvoiceDocument(target.document,built.invoice,()=>target.print());
+    setTimeout(()=>{try{target.focus();target.print();}catch{}},300);
+  }
+  function invoiceActions(order){
+    const built=buildInvoice(order);
+    if(built.error)return [el('span',{class:'muted'},built.error)];
+    const invoice=built.invoice;
     const print=button(t('Imprimir factura','Print invoice'),()=>printInvoice(invoice),{refresh:false});
     const share=button(t('Compartir factura','Share invoice'),async()=>{
       try{
@@ -761,10 +792,21 @@ async function orders(ctx,host,u) {
   }
   paymentSelect.addEventListener('change',()=>{showCount=8;renderRecentOrders();});
   renderRecentOrders();
+  let lastInvoiceBanner=null;
+  try{
+    const last=JSON.parse(sessionStorage.getItem('lc.lastInvoice')||'null');
+    if(selling&&last?.orderId&&Date.now()-last.at<30*60*1000){
+      const pr=el('button',{type:'button',class:'primary'},'🖨 '+t('Imprimir','Print'));
+      pr.addEventListener('click',()=>{const w=window.open('','_blank','popup,width=760,height=850');printNewInvoice(last.orderId,w).catch(e=>{try{w?.close();}catch{}ctx.notify(e?.message||t('No se pudo abrir la factura.','Could not open the invoice.'),{error:true});});});
+      const x=el('button',{type:'button',class:'small','aria-label':t('Cerrar','Close')},'✕');
+      lastInvoiceBanner=el('div',{class:'last-invoice'},el('span',{},'✅ '+t('Factura #','Invoice #')+last.number+' '+t('creada','created')),pr,x);
+      x.addEventListener('click',()=>{try{sessionStorage.removeItem('lc.lastInvoice');}catch{}lastInvoiceBanner.remove();});
+    }
+  }catch{}
   const newOrder=selling?fold('＋ '+t('Nuevo pedido','New order'),'',create,reviewBox):null;
   if(newOrder&&draft){newOrder.open=true;}
   if(newOrder&&role==='vendedor')newOrder.open=true;
-  host.append(...(newOrder?[newOrder]:[]),
+  host.append(...(lastInvoiceBanner?[lastInvoiceBanner]:[]),...(newOrder?[newOrder]:[]),
     ...(orderEditor?[orderEditor.host]:[]),
     panel(t('Pedidos recientes','Recent orders'),
       ...(role==='admin'?[el('div',{class:'ops-payment-filter'},field(t('Filtrar por estado de pago','Filter by payment status'),paymentSelect))]:[]),orderResults),
