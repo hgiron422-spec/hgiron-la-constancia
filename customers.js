@@ -277,7 +277,6 @@ export async function mountCustomers(section,ctx,host) {
         routeBits&&el('p',{class:'meta'},routeBits),
         selectedRouteId&&stop==null&&el('p',{class:'meta'},t('Sin posición en la ruta','Unsequenced in this route')),
         customer.Direccion_cliente&&el('p',{class:'meta'},customer.Direccion_cliente),
-        customer.Telefono_cliente&&el('p',{class:'meta'},customer.Telefono_cliente),
         sellerName&&el('p',{class:'meta'},sellerName),
         el('div',{class:'card-pay'},el('span',{},credit?t('Crédito a 30 días','30-day credit'):t('Contado','Cash')),balanceView),
         el('div',{class:'card-actions'},call,(customer.Direccion_cliente||validPosition(route?.latitude,route?.longitude))&&directions,order,isAdmin&&!named.unavailable&&section==='customers'&&edit,isAdmin&&!named.unavailable&&section==='customers'&&!namedRoute&&vendorId==null&&assign,section==='visits'&&visit));

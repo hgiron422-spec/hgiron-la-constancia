@@ -647,3 +647,17 @@ details.line-weight>summary::-webkit-details-marker{display:none}
 .sheet-meta summary{cursor:pointer;font-weight:700;color:var(--gold-ink);min-height:34px}
 .sheet-meta label{margin:.4rem 0}
 .bank-box{display:grid;gap:.2rem}.bank-steps{font-size:.8rem;margin:0 0 .6rem}
+
+/* Clientes: tarjetas compactas (≈ la mitad de alto) */
+.grid:has(> .customer-card){gap:.45rem}
+.customer-card{padding:.55rem .7rem .6rem;gap:.15rem;border-radius:14px}
+.customer-card .card-top{margin-bottom:0}
+.customer-card .chip-gold{font-size:.68rem;padding:.05rem .5rem}
+.customer-card .number{font-size:.7rem}
+.customer-card h3{font-size:.92rem;line-height:1.2}
+.customer-card .meta{font-size:.74rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.customer-card .card-pay{margin-top:.25rem;padding-top:.3rem;font-size:.76rem}
+.customer-card .card-actions{display:flex;flex-wrap:nowrap;gap:.3rem;margin-top:.35rem;overflow-x:auto;scrollbar-width:none}
+.customer-card .card-actions::-webkit-scrollbar{display:none}
+.customer-card .card-actions>*{flex:1 0 auto;min-height:32px;font-size:.74rem;padding:.15rem .55rem;border-radius:9px}
+.customer-card .card-actions .soft-primary{border-width:1px}
