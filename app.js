@@ -28,7 +28,7 @@ const labels = {
 const roleTabs={
   admin:Object.keys(labels).filter(id=>id!=='midia'),
   secretaria:['camiones','depositos','facturas','cobranza'],
-  vendedor:['midia','catalogo','customers','salesRoutes','visits','orders','payments','depositos','precios','cobranza','reports'],
+  vendedor:['catalogo','orders','midia','customers','salesRoutes','visits','payments','depositos','precios','cobranza','reports'],
   bodega:['camiones','inventory','orders','deliveries'],
   produccion:['inventory'],
   chofer:['deliveries'],
@@ -264,7 +264,7 @@ function go(id,options={}){
 
 const mainTabs={
   admin:['camiones','customers','orders','payments','reports'],
-  vendedor:['midia','catalogo','customers','orders','payments'],
+  vendedor:['catalogo','orders','midia','customers','payments'],
 };
 let closeMoreMenu=null;
 document.addEventListener('click',event=>{if(closeMoreMenu&&!event.target.closest?.('.nav'))closeMoreMenu();});
