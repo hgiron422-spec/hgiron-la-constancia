@@ -646,3 +646,4 @@ details.line-weight>summary::-webkit-details-marker{display:none}
 .sheet-meta{border-top:1px solid var(--line);padding-top:.5rem}
 .sheet-meta summary{cursor:pointer;font-weight:700;color:var(--gold-ink);min-height:34px}
 .sheet-meta label{margin:.4rem 0}
+.bank-box{display:grid;gap:.2rem}.bank-steps{font-size:.8rem;margin:0 0 .6rem}

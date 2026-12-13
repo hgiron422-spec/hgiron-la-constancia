@@ -14,6 +14,9 @@ export async function mountDeposits(ctx, host) {
   ]);
   const list = Array.isArray(checks) ? checks : [];
   const conf = Object.fromEntries((settings ?? []).map(s => [s.key, s.value]));
+  // Banco predeterminado de La Constancia (se puede cambiar en "Banco para depositar").
+  if (!conf.bank_name) conf.bank_name = 'Bank of America';
+  if (!conf.bank_url) conf.bank_url = 'https://www.bankofamerica.com/online-banking/mobile-and-online-banking-features/deposit-checks/';
   const sum = arr => arr.reduce((a, c) => a + Number(c.amount || 0), 0);
   const ago = d => d <= 0 ? t('hoy','today') : d === 1 ? t('ayer','yesterday') : t('hace ','') + d + t(' días',' days ago');
   const checkRow = (c, selectable) => {
@@ -80,7 +83,9 @@ export async function mountDeposits(ctx, host) {
   const slip = el('button', {type:'button'}, '🖨 ' + t('Hoja de depósito','Deposit slip'));
   slip.addEventListener('click', () => printSlip(ctx, recount(), conf, usd));
   const bankUrl = conf.bank_url, bankName = conf.bank_name || t('tu banco','your bank');
-  const bankBtn = bankUrl ? el('a', {class:'bank-btn', href:bankUrl, target:'_blank', rel:'noopener'}, '🏦 ' + t('Depositar en ','Deposit at ') + bankName)
+  const bankBtn = bankUrl ? el('div', {class:'bank-box'},
+      el('a', {class:'bank-btn', href:bankUrl, target:'_blank', rel:'noopener'}, '🏦 ' + t('Depositar en ','Deposit at ') + bankName),
+      el('p', {class:'muted bank-steps'}, t('En la app de Bank of America: Deposit Checks (Depositar cheques) → foto del frente y del reverso de cada cheque → confirmar. Después anota aquí el número de confirmación.','In the Bank of America app: Deposit Checks → photo of the front and back of each check → confirm. Then write the confirmation number here.')))
     : el('p', {class:'notice'}, role === 'admin' ? t('Configura tu banco abajo para activar el botón 🏦.','Set up your bank below to enable the 🏦 button.') : t('Pide al administrador que configure el banco para el botón 🏦.','Ask the administrator to set up the bank for the 🏦 button.'));
   const date = el('input', {type:'date', value:todayIso, max:todayIso});
   const confirmation = el('input', {type:'text', maxlength:'80', placeholder:t('Número de confirmación del banco','Bank confirmation number')});
