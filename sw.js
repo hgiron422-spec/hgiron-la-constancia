@@ -1,4 +1,4 @@
-const CACHE = 'la-constancia-shell-2026-12-13d';
+const CACHE = 'la-constancia-shell-2026-12-13e';
 const ROOT = new URL('./', self.location.href);
 // Only static frontend assets; never cache auth requests or database responses.
 const known = /^(?:|index\.html|[a-z][a-z0-9_.-]*\.(?:js|css|svg|png|webmanifest))$/;

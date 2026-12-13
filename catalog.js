@@ -19,7 +19,7 @@ export const CATEGORIES = [
 export function categoryOf(p) {
   if (['pan','quesos','bebidas','otros'].includes(p.category)) return p.category;
   const n = customerSearchText(p.name);
-  if (/queso|quesillo|cuajada|reques|crema/.test(n)) return 'quesos';
+  if (/queso|quesillo|cuajada|reques|crema|poroso|mantequilla|yogur/.test(n)) return 'quesos';
   if (/jugo|bebida|soda|refresco|agua|leche/.test(n)) return 'bebidas';
   if (/pan|semita|quesadilla|galleta|conteiner|container|pastel|cake|dona|concha|cuerno|yema|arrecha|zapato|torta|budin|marquesote|salpor|vitrina|frances|bolillo|canela|guaracha|margarita|maria luisa|rallado|baguette|telera|cemita|empanada|pastelito|polvoron|cachito|bizcocho|pan dulce/.test(n)) return 'pan';
   return 'otros';
