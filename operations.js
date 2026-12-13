@@ -2,7 +2,7 @@ import {mountSellerSales} from './seller-sales.js';
 import {checkedCredits,orderCreditLines,creditInvoiceItems,creditCents,creditForm} from './product-credit.js';
 import {makeWeightEditor,showRecordedWeight,weightInvoiceDetails,totalRecordedWeight} from './measured-weight.js';
 import {customerNumberSelection,customerNumber,customerNumberLabel,customerIdArg,filterCustomers,customerSearchText} from './customer-number.js';
-import {parseVoice,voiceButton,productQuickBar} from './order-quick.js';
+import {parseVoice,voiceButton,productQuickBar,productAddBar} from './order-quick.js';
 import {canEditOrders,makeOrderEditor} from './order-edit.js';
 import {deliveryModeLabel,isDirectOrder,warehouseOrdersQuery,warehouseReadyOrders} from './delivery-mode.js';
 import {quantityMilli,orderLineCents,availableQuantity} from './quantities.js';
@@ -366,10 +366,14 @@ async function orders(ctx,host,u) {
     const row=el('div',{class:'line-row'},
       el('div',{class:'line-info'},name,priceLabel),
       el('div',{class:'stepper-box'},minus,quantity,plus),
-      totalLabel,remove,product,el('div',{class:'line-weight'},weight.region));
+      totalLabel,remove,product,(()=>{
+        const box=el('details',{class:'line-weight'},el('summary',{},'⚖️ '+t('Pesos por pieza (opcional)','Weights per piece (optional)')),weight.region);
+        if(saved?.measured_weights)box.open=true;
+        return box;
+      })());
     const line={product,quantity,row,remove,weight,priceLabel,totalLabel};
     lines.push(line);
-    itemArea.append(row);
+    if(saved&&saved.__top)itemArea.prepend(row);else itemArea.append(row);
     product.addEventListener('change',()=>{weight.setProduct(product.value);estimate();updateWeight();});
     quantity.addEventListener('input',estimate);
     remove.addEventListener('click',()=>{lines.splice(lines.indexOf(line),1);row.remove();estimate();updateWeight();});
@@ -380,12 +384,12 @@ async function orders(ctx,host,u) {
   const addProduct=(p,qty=1)=>{
     const found=lines.find(l=>idEq(l.product.value,p.id));
     if(found){const cur=Number(String(found.quantity.value).replace(',','.'))||0;found.quantity.value=String(Math.round((cur+qty)*1000)/1000);estimate();found.row.classList.remove('flash');void found.row.offsetWidth;found.row.classList.add('flash');return found;}
-    const line=addLine({product_id:p.id,quantity:qty});line.row.classList.add('flash');return line;
+    const line=addLine({product_id:p.id,quantity:qty,__top:true});line.row.classList.add('flash');return line;
   };
   cust.addEventListener('change',estimate);
   const counts=new Map();for(const it of orderItems)counts.set(String(it.product_id),(counts.get(String(it.product_id))??0)+1);
   const favorites=[...activeProducts].sort((a,b)=>(counts.get(String(b.id))??0)-(counts.get(String(a.id))??0)).slice(0,8);
-  const quick=productQuickBar(ctx,activeProducts.map(p=>({...p,priceLabel:cash(p.price??p.base_price??0)})),favorites,p=>addProduct(p));
+  const quick=productAddBar(ctx,activeProducts,favorites,(p,q)=>{const line=addProduct(p,q);line?.row?.scrollIntoView?.({block:'nearest'});});
   const modeBox=el('div',{class:'mode-toggle',role:'group','aria-label':t('Tipo de entrega','Delivery method')},
     ...['same_day','warehouse'].map(v=>{const b=el('button',{type:'button','data-mode':v},v==='same_day'?'🚚 '+t('Entrega hoy','Deliver today'):'🏬 '+t('Enviar a bodega','Send to warehouse'));
       b.addEventListener('click',()=>{mode.value=v;paintMode();});return b;}));
@@ -583,7 +587,7 @@ async function orders(ctx,host,u) {
       el('div',{class:'ops-actions'},finalizePrint,finalize,change,requote,discard)));
   }
   const create=form([voice.node,customerPicker.node,
-      el('div',{class:'lines-block'},el('span',{class:'cust-title'},t('Productos','Products')),quick.node,itemArea,emptyLines),
+      el('div',{class:'lines-block'},el('span',{class:'cust-title'},t('Agregar productos','Add products')),quick.node,el('span',{class:'cust-title lines-title'},t('Factura','Invoice')),itemArea,emptyLines),
       ...(credits?[credits.editor]:[]),weightPreview,
       el('div',{class:'mode-block'},el('span',{class:'cust-title'},t('Tipo de entrega','Delivery method')),modeBox,mode,modeHelp),
       field(t('Nota (opcional)','Note (optional)'),notes),totalBar],t('Guardar y revisar factura','Save and review invoice'),async()=>{

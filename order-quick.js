@@ -208,3 +208,63 @@ export function productQuickBar(ctx, products, favorites, onPick) {
   search.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); results.querySelector('.cust-row')?.click(); } });
   return {node: el('div', {class:'prod-quick'}, el('div', {class:'cust-search prod-search'}, search), results, chips)};
 }
+
+// Barra fija para agregar productos: buscar → cantidad → Agregar. No crece ni se mueve;
+// los resultados salen flotando encima del pedido. onAdd(product, qty) agrega o suma la línea.
+export function productAddBar(ctx, products, favorites, onAdd) {
+  const {el, t2:t} = ctx;
+  const fmt = new Intl.NumberFormat(ctx.lang === 'en' ? 'en-US' : 'es-US', {style:'currency', currency:'USD'});
+  let chosen = null;
+  const search = el('input', {type:'search', autocomplete:'off', enterkeyhint:'search', placeholder:t('Buscar producto…','Search product…'), 'aria-label':t('Buscar producto','Search product')});
+  const qty = el('input', {type:'text', inputmode:'decimal', value:'1', 'aria-label':t('Cantidad','Quantity'), class:'addbar-qty'});
+  const minus = el('button', {type:'button', class:'step-btn', 'aria-label':t('Menos','Less')}, '−');
+  const plus = el('button', {type:'button', class:'step-btn', 'aria-label':t('Más','More')}, '+');
+  const add = el('button', {type:'button', class:'addbar-add', disabled:true}, t('Agregar','Add'));
+  const pop = el('div', {class:'addbar-pop', hidden:true, role:'listbox'});
+  const chipBox = el('div', {class:'addbar-fav'});
+  const num = () => { const v = Number(String(qty.value).replace(',', '.')); return Number.isFinite(v) ? v : 0; };
+  const step = d => { qty.value = String(Math.max(0, Math.round((num() + d) * 1000) / 1000) || 1); };
+  minus.addEventListener('click', () => step(-1));
+  plus.addEventListener('click', () => step(1));
+  const choose = p => {
+    chosen = p; pop.hidden = true;
+    search.value = p.name; search.classList.add('picked');
+    add.disabled = false; qty.focus(); qty.select?.();
+  };
+  const reset = () => { chosen = null; search.value = ''; search.classList.remove('picked'); qty.value = '1'; add.disabled = true; pop.hidden = true; };
+  const doAdd = () => {
+    if (!chosen) { search.focus(); return; }
+    const q = Math.round(num() * 1000) / 1000;
+    if (!(q > 0)) { qty.focus(); return; }
+    onAdd(chosen, q);
+    reset(); search.focus();
+  };
+  add.addEventListener('click', doAdd);
+  qty.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doAdd(); } });
+  const draw = () => {
+    const q = customerSearchText(search.value);
+    if (chosen && search.value !== chosen.name) { chosen = null; add.disabled = true; search.classList.remove('picked'); }
+    if (!q || chosen) { pop.hidden = true; return; }
+    const m = products.filter(p => customerSearchText(p.name).includes(q) || keyWords(p.name).some(w => w.startsWith(q)))
+      .sort((a, b) => (customerSearchText(a.name).startsWith(q) ? 0 : 1) - (customerSearchText(b.name).startsWith(q) ? 0 : 1) || a.name.localeCompare(b.name));
+    pop.replaceChildren(...(m.length ? m.slice(0, 8).map(p => {
+      const b = el('button', {type:'button', class:'addbar-opt'}, el('strong', {}, p.name), el('span', {class:'muted'}, fmt.format(Number(p.price ?? 0))));
+      b.addEventListener('mousedown', e => e.preventDefault());
+      b.addEventListener('click', () => choose(p));
+      return b;
+    }) : [el('p', {class:'muted addbar-none'}, t('No hay productos con ese nombre.','No products with that name.'))]));
+    pop.hidden = false;
+  };
+  search.addEventListener('input', draw);
+  search.addEventListener('focus', () => { if (search.value && !chosen) draw(); });
+  search.addEventListener('blur', () => setTimeout(() => { pop.hidden = true; }, 150));
+  search.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const first = pop.querySelector('.addbar-opt'); if (first) first.click(); else if (chosen) qty.focus(); } });
+  chipBox.append(...favorites.filter(Boolean).slice(0, 8).map(p => { const b = el('button', {type:'button', class:'prod-chip'}, p.name); b.addEventListener('click', () => choose(p)); return b; }));
+  const node = el('div', {class:'addbar'},
+    el('div', {class:'addbar-row'},
+      el('div', {class:'addbar-search cust-search'}, search, pop),
+      el('div', {class:'stepper-box addbar-stepper'}, minus, qty, plus),
+      add),
+    favorites.length ? el('div', {class:'addbar-favwrap'}, el('span', {class:'cust-label'}, t('Más vendidos','Best sellers')), chipBox) : null);
+  return {node, reset};
+}
