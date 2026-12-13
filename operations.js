@@ -760,11 +760,8 @@ async function orders(ctx,host,u) {
   const orderResults=el('div',{});
   const orderEditor=ownerCanEdit?makeOrderEditor(ctx,u,products):null;
   let showCount=8;
-  function renderRecentOrders(){
-    const all=role==='admin'?rows.filter(row=>paymentFilter(stateFor(row),paymentSelect.value)):rows;
-    const visible=all.slice(0,showCount);
-    // Compact cards: number, customer and total up top; status chips; actions in one row.
-    orderResults.replaceChildren(visible.length?el('div',{class:'order-list'},...visible.map(r=>{
+  // One compact card per order (used by today's list and by the archive).
+  const orderCard=r=>{
       const canDeliver=r.status==='pending'&&r.delivery_mode==='same_day'&&(role==='admin'||(role==='vendedor'&&String(r.created_by)===String(ctx.profile?.id)));
       const actions=[
         ...(canDeliver?[button('✅ '+t('Entregado','Delivered'),()=>{
@@ -787,13 +784,43 @@ async function orders(ctx,host,u) {
         el('div',{class:'order-tags'},el('span',{class:'muted'},status(r.status)+(r.delivery_mode?' · '+deliveryModeLabel(r.delivery_mode,t):'')),
           role==='admin'&&el('div',{class:'order-pay'},paymentCell(r))),
         actions.length&&el('div',{class:'order-actions'},...actions));
-    })):el('p',{class:'ops-empty'},t('No hay pedidos con ese filtro.','No orders match this filter.')));
+  };
+  const nyDay=v=>{const d=new Date(v??'');return Number.isNaN(d.getTime())?'':new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(d);};
+  const todayIso=today();
+  const archiveList=el('div',{});
+  const archiveSearch=el('input',{type:'search',autocomplete:'off',placeholder:t('Buscar cliente, # de pedido o factura…','Search customer, order # or invoice…')});
+  let archiveDays=5;
+  const longDay=iso=>{const s=new Intl.DateTimeFormat(ctx.lang==='en'?'en-US':'es-US',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(iso+'T12:00:00Z'));return s.charAt(0).toUpperCase()+s.slice(1);};
+  function renderArchive(base){
+    const q=normalizeSearch(archiveSearch.value);
+    const old=base.filter(r=>nyDay(r.created_at)!==todayIso).filter(r=>!q||normalizeSearch(customerName(customers,r.customer_id)+' #'+r.id+' '+(invoiceNumber(r.invoice_number_text)||'')).includes(q));
+    const byDay=new Map();for(const r of old){const d=nyDay(r.created_at)||'—';if(!byDay.has(d))byDay.set(d,[]);byDay.get(d).push(r);}
+    const days=[...byDay.keys()].sort().reverse();
+    archiveList.replaceChildren(...days.slice(0,q?days.length:archiveDays).map(d=>{
+      const list=byDay.get(d);const sum=list.filter(r=>!['cancelled','canceled'].includes(r.status)).reduce((a,r)=>a+Number(total(r)||0),0);
+      return el('details',{class:'archive-day'},el('summary',{},el('span',{},(d==='—'?'—':longDay(d))+' · '+list.length+' '+(list.length===1?t('pedido','order'):t('pedidos','orders'))),el('strong',{},cash(sum))),
+        el('div',{class:'order-list'},...list.map(orderCard)));
+    }),...(old.length?[]:[el('p',{class:'ops-empty'},t('No hay pedidos archivados con ese filtro.','No archived orders match this filter.'))]));
+    if(!q&&days.length>archiveDays){const more=el('button',{type:'button',class:'order-more'},t('Ver días anteriores','Show earlier days')+' ('+(days.length-archiveDays)+')');more.addEventListener('click',()=>{archiveDays+=7;renderArchive(base);});archiveList.append(more);}
+    archiveFold.querySelector('.fold-note').textContent=String(old.length||'');
+  }
+  const archiveFold=fold('🗄️ '+t('Archivo de pedidos (días anteriores)','Order archive (earlier days)'),' ',
+    el('p',{class:'muted'},t('Aquí quedan guardados los pedidos de días anteriores, agrupados por día. Toca un día para verlos, imprimirlos o cobrarlos.','Orders from earlier days are kept here, grouped by day. Tap a day to view, print or collect them.')),
+    el('div',{class:'cust-search'},archiveSearch),archiveList);
+  function renderRecentOrders(){
+    const base=role==='admin'?rows.filter(row=>paymentFilter(stateFor(row),paymentSelect.value)):rows;
+    const all=base.filter(r=>nyDay(r.created_at)===todayIso);
+    const visible=all.slice(0,showCount);
+    orderResults.replaceChildren(visible.length?el('div',{class:'order-list'},...visible.map(orderCard))
+      :el('p',{class:'ops-empty'},t('Todavía no hay pedidos hoy. Los de días anteriores están en el Archivo de pedidos.','No orders yet today. Earlier days are in the Order archive.')));
     if(all.length>visible.length){
       const more=el('button',{type:'button',class:'order-more'},t('Ver más pedidos','Show more orders')+' ('+(all.length-visible.length)+')');
       more.addEventListener('click',()=>{showCount+=8;renderRecentOrders();});
       orderResults.append(more);
     }
+    renderArchive(base);
   }
+  archiveSearch.addEventListener('input',()=>renderRecentOrders());
   paymentSelect.addEventListener('change',()=>{showCount=8;renderRecentOrders();});
   renderRecentOrders();
   let lastInvoiceBanner=null;
@@ -812,8 +839,9 @@ async function orders(ctx,host,u) {
   if(newOrder&&role==='vendedor')newOrder.open=true;
   host.append(...(lastInvoiceBanner?[lastInvoiceBanner]:[]),...(newOrder?[newOrder]:[]),
     ...(orderEditor?[orderEditor.host]:[]),
-    panel(t('Pedidos recientes','Recent orders'),
+    panel('📅 '+t('Pedidos de hoy','Today’s orders'),
       ...(role==='admin'?[el('div',{class:'ops-payment-filter'},field(t('Filtrar por estado de pago','Filter by payment status'),paymentSelect))]:[]),orderResults),
+    archiveFold,
     ...(selling?[fold(t('Descuentos','Discounts'),discounts.filter(d=>d.status==='pending').length?discounts.filter(d=>d.status==='pending').length+t(' por aprobar',' pending'):'',discountForm,table([t('Pedido','Order'),t('Monto','Amount'),t('Motivo','Reason'),t('Estado','Status'),t('Acción','Action')],review)),
     fold(t('Devoluciones y créditos','Returns and credits'),returns.length?String(returns.length):'',...(role==='admin'?[returnForm]:[]),table([t('Pedido','Order'),t('Producto','Product'),t('Cantidad','Quantity'),t('Resolución','Resolution'),t('Crédito','Credit')],returns.map(r=>['#'+r.order_id,productName(products,r.product_id),r.quantity,returnLabel(r.resolution),cash(r.credit_amount??r.credit??0)])))]:[]));
 
