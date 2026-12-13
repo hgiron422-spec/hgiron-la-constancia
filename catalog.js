@@ -21,7 +21,7 @@ export function categoryOf(p) {
   const n = customerSearchText(p.name);
   if (/queso|quesillo|cuajada|reques|crema|poroso|mantequilla|yogur/.test(n)) return 'quesos';
   if (/jugo|bebida|soda|refresco|agua|leche/.test(n)) return 'bebidas';
-  if (/pan|semita|quesadilla|galleta|conteiner|container|pastel|cake|dona|concha|cuerno|yema|arrecha|zapato|torta|budin|marquesote|salpor|vitrina|frances|bolillo|canela|guaracha|margarita|maria luisa|rallado|baguette|telera|cemita|empanada|pastelito|polvoron|cachito|bizcocho|pan dulce/.test(n)) return 'pan';
+  if (/pan|semita|quesadilla|galleta|conteiner|container|pastel|cake|dona|concha|cuerno|yema|arrecha|zapato|torta|budin|marquesote|salpor|vitrina|frances|bolillo|canela|guaracha|margarita|maria ?luisa|luisa|ra(y|ll|l)ado|baguette|telera|cemita|empanada|pastelito|polvoron|cachito|bizcocho|pan dulce/.test(n)) return 'pan';
   return 'otros';
 }
 const PALETTE = ['#9b1c35', '#b08d3e', '#6e1226', '#8a6d2f', '#a8384f', '#5e4a1f'];
