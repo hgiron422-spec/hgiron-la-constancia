@@ -5,6 +5,7 @@ import { mountOperations } from './operations.js';
 import { makeQueue } from './offline.js';
 
 const labels = {
+  inicio: ['Inicio','Home','Cuánto te deben, cuánto cobraste, tus gastos y la ganancia del mes, de un vistazo.','What you are owed, what you collected, expenses and this month’s profit at a glance.'],
   midia: ['Mi día','My day','Tu ruta de hoy, tu camión, tus ventas y el cierre, todo en un lugar.','Your route, truck, sales and close for today, all in one place.'],
   precios: ['Precios por cliente','Customer prices','Una carpeta por cliente con todos los productos y su precio especial.','One folder per customer with every product and its special price.'],
   depositos: ['Depósitos de cheques','Check deposits','Cheques cobrados: entrega a oficina, depósito en el banco y confirmación.','Collected checks: hand-in to the office, bank deposit and confirmation.'],
@@ -263,7 +264,7 @@ function go(id,options={}){
 }
 
 const mainTabs={
-  admin:['camiones','customers','orders','payments','reports'],
+  admin:['inicio','camiones','customers','orders','payments'],
   vendedor:['catalogo','orders','midia','customers','payments'],
 };
 let closeMoreMenu=null;
@@ -313,6 +314,7 @@ async function renderApp(){
   try{
     if(section==='customers'||section==='visits') await mountCustomers(section,ctx,body);
     else if(section==='salesRoutes') await (await import('./sales-routes.js')).mountSalesRoutes(ctx,body);
+    else if(section==='inicio') await (await import('./inicio.js')).mountHome(ctx,body);
     else if(section==='midia') await (await import('./midia.js')).mountMyDay(ctx,body);
     else if(section==='precios') await (await import('./precios.js')).mountPrices(ctx,body);
     else if(section==='depositos') await (await import('./depositos.js')).mountDeposits(ctx,body);
